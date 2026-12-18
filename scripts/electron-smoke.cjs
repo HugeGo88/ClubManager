@@ -1156,6 +1156,7 @@ async function previewSelectionSmoke(window) {
 }
 
 async function main() {
+  const taskDescription = 'Veranstaltungsort kontaktieren\nTermin bestätigen';
   app.setVersion(require('../package.json').version);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clubmanager-electron-test-'));
   process.on('exit', () => fsSync.rmSync(root, { recursive: true, force: true }));
@@ -1869,7 +1870,24 @@ async function main() {
           if (Math.abs(firstTask.scrolled) > 1 || firstTask.rowTop < firstTask.visibleTop - 1) {
             throw new Error('Adding a task that already fits must not move the viewport');
           }
-          setInput('[data-point="0"][data-task="0"][data-field="description"]', 'Veranstaltungsort kontaktieren');
+          const descriptionSelector = '[data-point="0"][data-task="0"][data-field="description"]';
+          const descriptionField = document.querySelector(descriptionSelector);
+          const taskRow = descriptionField.closest('.meeting-task-row');
+          const metadata = [...taskRow.querySelector('.meeting-task-fields').children];
+          const emptyHeight = descriptionField.clientHeight;
+          if (descriptionField.tagName !== 'TEXTAREA' || descriptionField.rows !== 3 ||
+              Math.abs(descriptionField.getBoundingClientRect().width - taskRow.getBoundingClientRect().width) > 1 ||
+              metadata.some((field, index) => index && field.getBoundingClientRect().left < metadata[index - 1].getBoundingClientRect().right)) {
+            throw new Error('Task description must span the full row above aligned metadata columns');
+          }
+          setInput(descriptionSelector, Array(7).fill('Lange Aufgabe').join('\\n'));
+          if (descriptionField.clientHeight <= emptyHeight || descriptionField.scrollHeight > descriptionField.clientHeight + 1) {
+            throw new Error('A long task description must grow without internal scrolling');
+          }
+          setInput(descriptionSelector, ${JSON.stringify(taskDescription)});
+          if (Math.abs(descriptionField.clientHeight - emptyHeight) > 1) {
+            throw new Error('A short task description must return to its three-line height');
+          }
           setInput('[data-point="0"][data-task="0"][data-field="responsible"]', 'Alex Beispiel');
           const trashIcon = checkTrashButton('remove-person', 'Person entfernen');
           if (checkTrashButton('remove-task', 'Aufgabe entfernen') !== trashIcon ||
@@ -2005,6 +2023,10 @@ async function main() {
           if (checkTrashButton('delete-meeting', 'Sitzung löschen', true) !== trashIcon) {
             throw new Error('Saved meeting deletion must show the shared trash icon in its danger style');
           }
+          if (document.querySelector(descriptionSelector).value !== ${JSON.stringify(taskDescription)} ||
+              !(await window.club.listMeetings()).some(({ meeting }) => meeting.points[0].tasks[0]?.description === ${JSON.stringify(taskDescription)})) {
+            throw new Error('Saving must preserve task description line breaks');
+          }
           if (document.querySelector('[data-field="chair"]').value !== 'Alex & Sam') throw new Error('Meeting chair must persist after saving');
           const savedScroll = document.querySelector('.content').scrollTop;
           const savedMeetingRow = () => document.querySelector('[data-list-results] [data-action="select"]');
@@ -2083,6 +2105,12 @@ async function main() {
           if (Number(splitter.getAttribute('aria-valuenow')) <= previewWidth) {
             throw new Error('PDF preview splitter did not resize with the keyboard');
           }
+          const narrowFields = [...document.querySelector('.meeting-task-fields').children].map(field => field.getBoundingClientRect());
+          const narrowRow = document.querySelector('.meeting-task-row').getBoundingClientRect();
+          if (narrowFields.some((rect, index) => rect.right > narrowRow.right + 1 ||
+              (index > 0 && rect.top < narrowFields[index - 1].bottom))) {
+            throw new Error('With a narrow PDF preview layout, task metadata must stack without horizontal overflow');
+          }
           await click('[data-action="close-preview"]');
           if (document.querySelector('.preview-pane')) throw new Error('PDF preview did not close');
           const afterExportContent = document.querySelector('.content');
@@ -2107,6 +2135,10 @@ async function main() {
           if (toggle.getAttribute('aria-expanded') !== 'true' || document.querySelector('#meeting-subnav').hidden) throw new Error('Meeting navigation did not expand');
           await click('[data-view="tasks"]');
           await waitFor(() => document.querySelector('main h1')?.textContent === 'Offene Aufgaben');
+          const taskCell = await waitFor(() => document.querySelector('.task-description'));
+          if (taskCell.innerText !== ${JSON.stringify(taskDescription)} || getComputedStyle(taskCell).whiteSpace !== 'pre-line') {
+            throw new Error('Open Tasks must display the saved description with its line breaks');
+          }
           return { notice, tasks: document.querySelector('main').textContent, overdue: document.querySelectorAll('.overdue').length, language, navigation, visibleNavigation, attendanceOptions, typeOptions, absentBeforeExport, previewText, rawVisible, editedPreview, renderedLink, bullets, numbers, tasksBefore, persistedChecks, topBefore, toolbarTop, containerTop, scrolled, stickyVisible, savedScroll, afterExportVisible, noOverlap };
         })()`);
         assert.equal(result.language, 'de');
@@ -2147,6 +2179,7 @@ async function main() {
         assert.equal(saved.meeting.points[1].headline, 'Kommende Veranstaltung');
         assert.equal(saved.meeting.points[1].responsible, 'TOP Leitung & Team');
         assert.equal(saved.meeting.points[0].responsible, undefined);
+        assert.equal(saved.meeting.points[1].tasks[0].description, taskDescription);
         assert.equal(saved.meeting.points[1].tasks[0].responsible, 'Alex Beispiel');
         assert.equal(saved.meeting.points[1].tasks[0].dueDate, '2000-01-01');
         assert.equal(saved.meeting.points[1].details, '   # Planung\n**Fett** und *kursiv* [Web](https://example.com)\n<u>Unterstrichen</u> und ~~Durchgestrichen~~\n[x](https://a "mehr\nZeilen")\n\n- Apfel\n  - Birne\n\n1. Eins\n2. Zwei\n\n- [x] Offen\n- [x] Fertig');
@@ -2742,15 +2775,15 @@ async function main() {
         assert.ok(table.scrollAtEnd > 0);
         assert.equal(table.scrollAfterSort, table.scrollAtEnd);
         assert.equal(table.scrollAfterFilter, 0, 'A different table starts at its own scroll position');
-        assert.deepEqual(table.ascending, ['Veranstaltungsort kontaktieren', 'Budget prüfen']);
-        assert.deepEqual(table.overdueRows, ['Veranstaltungsort kontaktieren']);
-        assert.deepEqual(table.dueOrder, ['Veranstaltungsort kontaktieren', 'Budget prüfen']);
-        assert.deepEqual(table.descending, ['Veranstaltungsort kontaktieren', 'Budget prüfen']);
+        assert.deepEqual(table.ascending, [taskDescription, 'Budget prüfen']);
+        assert.deepEqual(table.overdueRows, [taskDescription]);
+        assert.deepEqual(table.dueOrder, [taskDescription, 'Budget prüfen']);
+        assert.deepEqual(table.descending, [taskDescription, 'Budget prüfen']);
         assert.ok(table.keptFocus);
         assert.deepEqual(table.filtered, ['Budget prüfen']);
         assert.ok(table.noMatch);
         assert.match(table.remainingFiltered, /Keine Aufgaben entsprechen den Filtern/);
-        assert.deepEqual(table.remaining, ['Veranstaltungsort kontaktieren']);
+        assert.deepEqual(table.remaining, [taskDescription]);
         const afterTable = JSON.parse(await fs.readFile(path.join(meetingsDir, jsonFile), 'utf8'));
         assert.equal(afterTable.meeting.points[0].tasks[0].done, true);
         assert.equal(afterTable.meeting.points[0].tasks[0].completedDate, today);

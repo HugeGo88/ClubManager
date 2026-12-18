@@ -765,13 +765,18 @@ function meetingEditor(meeting) {
       ${point.type === 'decision' ? decisionFields(point, i) : ''}
       ${point.type !== 'decision' || point.tasks.length ? '<div class="card-header"><h3>Aufgaben</h3></div>' : ''}
       ${point.type === 'decision' && point.tasks.length ? '<p>Diese bestehenden Aufgaben bleiben erhalten und können entfernt werden.</p>' : ''}
-      ${point.tasks.map((task, j) => `<div class="row meeting-task-row">
-        <label>Aufgabe<input data-point="${i}" data-task="${j}" data-field="description" value="${escape(task.description)}" placeholder="Aufgabe"></label>
-        <label>Verantwortliche Personen<input data-point="${i}" data-task="${j}" data-field="responsible" value="${escape(task.responsible)}" placeholder="Namen"></label>
-        <label>Fällig am (optional)<input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}"></label>
-        <label class="checkbox"><input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}> Erledigt</label>
-        <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
-        ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
+      ${point.tasks.map((task, j) => `<div class="meeting-task-row">
+        <label class="meeting-task-description">Aufgabe<textarea data-point="${i}" data-task="${j}" data-field="description" rows="3" placeholder="Aufgabe">
+${escape(task.description)}</textarea></label>
+        <div class="meeting-task-fields">
+          <label>Verantwortliche Personen<input data-point="${i}" data-task="${j}" data-field="responsible" value="${escape(task.responsible)}" placeholder="Namen"></label>
+          <label>Fällig am (optional)<input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}"></label>
+          <div class="meeting-task-status">
+            <label class="checkbox"><input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}> Erledigt</label>
+            <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
+          </div>
+          ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
+        </div>
       </div>`).join('')}
       ${point.type !== 'decision' ? `<button class="action meeting-add-task" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}
     </section>`).join('') : '<p>Noch keine TOPs vorhanden.</p>'}
@@ -835,7 +840,7 @@ function taskResults() {
         const detailsId = `task-details-${meeting.id}-${pointIndex}-${taskIndex}`;
         return `<tr data-task-row>
         <td><input type="checkbox" data-complete-task data-id="${escape(meeting.id)}" data-point-index="${pointIndex}" data-task-index="${taskIndex}" ${task.done ? 'checked' : ''} aria-label="${escape(`${task.description || 'Aufgabe ohne Titel'} – ${meeting.title || 'Sitzung ohne Titel'} ${task.done ? 'wieder öffnen' : 'als erledigt markieren'}`)}"></td>
-        <td>${escape(task.description || 'Aufgabe ohne Titel')}</td>
+        <td class="task-description">${escape(task.description || 'Aufgabe ohne Titel')}</td>
         <td>${escape(task.responsible || clubDeutsch.unassigned)}</td>
         <td>${escape(meeting.title || 'Sitzung ohne Titel')}</td>
         <td>${escape(point.headline || 'TOP ohne Titel')}</td>
@@ -1226,7 +1231,7 @@ function render() {
     </div></div>`;
   if (showPreview) resizeProtocolPreview(state.previewWidth);
   if (state.view === 'meetings' && state.meeting?.readOnly) {
-    app.querySelectorAll('[data-meeting-content] input, [data-meeting-content] select, [data-meeting-content] button')
+    app.querySelectorAll('[data-meeting-content] :is(input, textarea, select, button)')
       .forEach(element => {
         if (!(element.dataset.field === 'done' && element.dataset.task !== undefined)) element.disabled = true;
       });

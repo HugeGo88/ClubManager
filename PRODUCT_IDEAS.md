@@ -87,6 +87,8 @@ items are still open, partially implemented, or ongoing design goals.
   decision, or info.
 - [x] Allow descriptions to be written in a Markdown editor.
 - [x] Allow tasks to be written down for discussion and information TOPs.
+  Task descriptions are multiline and grow to fit; the fields below them
+  stack when space is limited.
   The add-task button sits below the list for adding tasks in succession.
   Decision TOPs use voting results instead; existing legacy tasks are retained.
 - [x] Allow one or more responsible persons to be associated with each task.

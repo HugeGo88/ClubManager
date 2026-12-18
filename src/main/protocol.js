@@ -9,6 +9,10 @@ function escapeHtml(value) {
   })[char]);
 }
 
+function taskDescriptionHtml(description) {
+  return escapeHtml(description).replace(/\r\n?|\n/g, '<br>');
+}
+
 function markdown(value) {
   return sanitizeHtml(marked.parse(value), {
     allowedTags: ['p', 'br', 'strong', 'em', 'u', 'del', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'h1', 'h2', 'h3', 'h4', 'hr', 'input'],
@@ -46,7 +50,7 @@ function openTasksHtml(meetings) {
   const sorted = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
   return `<h2>Offene Aufgaben</h2>${sorted.length ? sorted.map(({ name, tasks }) =>
     `<div class="open-task-group"><h3>${escapeHtml(name)}</h3><ul class="protocol-tasks">${tasks.map(({ meeting, point, task }) =>
-      `<li><input type="checkbox" disabled="disabled" aria-label="Offen"> ${escapeHtml(task.description || 'Aufgabe ohne Titel')}` +
+      `<li><input type="checkbox" disabled="disabled" aria-label="Offen"> ${taskDescriptionHtml(task.description || 'Aufgabe ohne Titel')}` +
       ` — ${escapeHtml(point.headline || 'TOP ohne Titel')} (${escapeHtml(meeting.title || 'Sitzung ohne Titel')}${meeting.date ? `, ${escapeHtml(formatDate(meeting.date))}` : ''})` +
       `${task.dueDate ? ` — Fällig: ${escapeHtml(formatDate(task.dueDate))}` : ''}</li>`
     ).join('')}</ul></div>`).join('') : '<p>Keine offenen Aufgaben.</p>'}`;
@@ -99,7 +103,7 @@ function protocolHtml(meeting, css, earlierMeetings = [], template = null) {
     <section><div class="point-heading"><h3>${index + 1}. ${escapeHtml(point.headline)}${point.responsible?.trim() ? ` (${escapeHtml(point.responsible.trim())})` : ''}</h3>
     <span class="type" data-type="${escapeHtml(point.type)}">${escapeHtml(de.pointType[point.type])}</span></div>${markdown(point.details)}${vote}
     ${point.tasks.length ? `<h4>Aufgaben</h4><ul class="protocol-tasks">${point.tasks.map(task =>
-      `<li><input type="checkbox" disabled="disabled"${task.done ? ' checked="checked"' : ''} aria-label="${task.done ? 'Erledigt' : 'Offen'}"> ${escapeHtml(task.description)} — ${escapeHtml(task.responsible || de.unassigned)}${task.dueDate ? ` — Fällig: ${escapeHtml(formatDate(task.dueDate))}` : ''}${task.done && task.completedDate ? ` — Erledigt am: ${escapeHtml(formatDate(task.completedDate))}` : ''}</li>`
+      `<li><input type="checkbox" disabled="disabled"${task.done ? ' checked="checked"' : ''} aria-label="${task.done ? 'Erledigt' : 'Offen'}"> ${taskDescriptionHtml(task.description)} — ${escapeHtml(task.responsible || de.unassigned)}${task.dueDate ? ` — Fällig: ${escapeHtml(formatDate(task.dueDate))}` : ''}${task.done && task.completedDate ? ` — Erledigt am: ${escapeHtml(formatDate(task.completedDate))}` : ''}</li>`
     ).join('')}</ul>` : ''}</section>`;
   }).join('');
   const date = formatDate(meeting.date);

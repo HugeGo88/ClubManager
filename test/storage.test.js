@@ -33,6 +33,15 @@ test('creates module folders and saves and reloads a meeting', async t => {
   assert.deepEqual((await storage.listMeetings(folder))[0].meeting, data);
 });
 
+test('saves and reloads multiline task descriptions unchanged', async t => {
+  const folder = await fixture(t);
+  const data = meeting();
+  const description = '\nErste Zeile\r\n\r\nZweite Zeile\nDritte Zeile\n';
+  data.points[0].tasks[0].description = description;
+  await storage.saveMeeting(folder, data, null);
+  assert.equal((await storage.listMeetings(folder))[0].meeting.points[0].tasks[0].description, description);
+});
+
 test('persists and validates the optional meeting read-only flag', async t => {
   const folder = await fixture(t);
   const data = meeting();

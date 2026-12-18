@@ -42,6 +42,19 @@ test('example template includes earlier open tasks when provided', () => {
   assert.match(protocolHtml(meeting, '', [earlier], template), /Vorbereiten/);
 });
 
+test('preserves task description line breaks as escaped text in both protocol sections', () => {
+  const meeting = { title: 'Sitzung', date: '', attendance: [], points: [
+    { headline: 'Planung', type: 'discussion', details: '', tasks: [
+      { description: 'Erste Zeile\r\n\r\n<zweite Zeile>\nDritte Zeile', responsible: '', done: false }
+    ] }
+  ] };
+  const html = protocolHtml(meeting, '');
+  const [points, openTasks] = html.split('<h2>Offene Aufgaben</h2>');
+  for (const section of [points, openTasks]) {
+    assert.match(section, /Erste Zeile<br><br>&lt;zweite Zeile&gt;<br>Dritte Zeile/);
+  }
+});
+
 test('protocol labels and statuses are German and stored values are unchanged', () => {
   const meeting = {
     title: 'Sitzung', date: '2026-11-10',

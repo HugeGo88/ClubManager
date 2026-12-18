@@ -316,6 +316,10 @@ settings.json in userData    user-selected data folder
   responsible names, done state and optional due/completion dates. Decision
   TOPs may contain an outcome and optional vote counts. The editor disallows
   adding new tasks to a decision but preserves legacy decision tasks.
+  Each task has a full-width description that grows with its text. The
+  fields underneath align in columns and stack when the task block is narrow.
+  Explicit description line breaks remain in the saved string and are rendered
+  in Open Tasks and in both task sections of the protocol PDF.
   On discussion and information TOPs, the add-task button follows the task
   rows. After adding a row, the editor scrolls only as needed to reveal the
   new row and button below the sticky toolbar, prioritizing the button if

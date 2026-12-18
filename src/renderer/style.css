@@ -167,9 +167,17 @@ button:disabled { opacity: .45; cursor: default; }
 .attendance-col-status { width: 180px; }
 .attendance-col-action { width: 36px; }
 .attendance-footer { margin-top: 12px; }
-.meeting-task-row { flex-wrap: wrap; }
-.meeting-task-row > label:not(.checkbox) { flex: 1 1 145px; }
-.meeting-task-row > label.checkbox { flex: 0 0 auto; }
+.meeting-task-row { container-type: inline-size; border-top: 1px solid #e1e6ed; margin-top: 12px; padding-top: 12px; }
+.meeting-task-description { margin: 0 0 10px; }
+.meeting-task-description textarea { field-sizing: content; min-height: calc(3lh + 20px); resize: none; }
+.meeting-task-fields { display: grid; grid-template-columns: minmax(0, 1fr) 160px 145px auto; gap: 10px; align-items: end; }
+.meeting-task-fields label { min-width: 0; margin: 0; }
+.meeting-task-fields input { min-width: 0; }
+.meeting-task-status { align-self: center; }
+@container (width < 520px) {
+  .meeting-task-fields { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .meeting-task-fields > label { justify-self: stretch; }
+}
 .meeting-add-task { margin-top: 12px; }
 .task-completed-date { color: #667487; font-size: 13px; }
 .status { font-size: 13px; color: #667487; }
@@ -203,6 +211,7 @@ button:disabled { opacity: .45; cursor: default; }
 .tasks-table th, .tasks-table td { padding: 14px 12px; border-bottom: 1px solid #e1e6ed; vertical-align: middle; }
 .tasks-table th { background: #f5f7fa; color: #4a586b; font-size: 13px; white-space: nowrap; }
 .tasks-table td { overflow-wrap: anywhere; }
+.tasks-table .task-description { white-space: pre-line; }
 .tasks-table tbody tr:last-child td { border-bottom: 0; }
 .tasks-table tbody tr:hover { background: #f7faff; }
 .tasks-table time { white-space: nowrap; }
