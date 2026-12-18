@@ -758,8 +758,8 @@ function meetingEditor(meeting) {
       </div>
       <div class="markdown-field"><span class="markdown-label">Details <span class="muted">(Markdown mit Live-Vorschau)</span></span><div data-markdown-editor="${i}"></div></div>
       ${point.type === 'decision' ? decisionFields(point, i) : ''}
-      ${point.type !== 'decision' || point.tasks.length ? `<div class="card-header"><h3>Aufgaben</h3>${point.type !== 'decision' ? `<button class="action" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}</div>
-      ${point.type === 'decision' ? '<p>Diese bestehenden Aufgaben bleiben erhalten und können entfernt werden.</p>' : ''}
+      ${point.type !== 'decision' || point.tasks.length ? '<div class="card-header"><h3>Aufgaben</h3></div>' : ''}
+      ${point.type === 'decision' && point.tasks.length ? '<p>Diese bestehenden Aufgaben bleiben erhalten und können entfernt werden.</p>' : ''}
       ${point.tasks.map((task, j) => `<div class="row meeting-task-row">
         <label>Aufgabe<input data-point="${i}" data-task="${j}" data-field="description" value="${escape(task.description)}" placeholder="Aufgabe"></label>
         <label>Verantwortliche Personen<input data-point="${i}" data-task="${j}" data-field="responsible" value="${escape(task.responsible)}" placeholder="Namen"></label>
@@ -767,8 +767,24 @@ function meetingEditor(meeting) {
         <label class="checkbox"><input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}> Erledigt</label>
         <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
         <button class="action" data-action="remove-task" data-index="${i}" data-task="${j}" aria-label="Aufgabe entfernen">Entfernen</button>
-      </div>`).join('')}` : ''}</section>`).join('') : '<p>Noch keine TOPs vorhanden.</p>'}
+      </div>`).join('')}
+      ${point.type !== 'decision' ? `<button class="action meeting-add-task" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}
+    </section>`).join('') : '<p>Noch keine TOPs vorhanden.</p>'}
     ${button('add-point', '+ TOP hinzufügen')}</div>`;
+}
+
+function revealAddedMeetingTask(index) {
+  const addButton = app.querySelector(`[data-action="add-task"][data-index="${index}"]`);
+  const content = addButton.closest('.content');
+  const viewport = content.getBoundingClientRect();
+  const visibleTop = Math.max(viewport.top, content.querySelector('.meeting-toolbar').getBoundingClientRect().bottom);
+  const taskTop = addButton.previousElementSibling.getBoundingClientRect().top;
+  const buttonBottom = addButton.getBoundingClientRect().bottom;
+  // When the pair is too tall, reveal as much of the task as fits above the button.
+  const topToReveal = Math.max(taskTop, buttonBottom - (viewport.bottom - visibleTop));
+  if (buttonBottom > viewport.bottom) content.scrollTop += buttonBottom - viewport.bottom;
+  else if (topToReveal < visibleTop) content.scrollTop += topToReveal - visibleTop;
+  addButton.focus({ preventScroll: true });
 }
 
 function taskResults() {
@@ -1995,20 +2011,26 @@ document.addEventListener('click', async event => {
     return;
   }
   document.body.inert = true;
+  let addedTask = false;
   try {
     if (target.dataset.view) await changeView(target.dataset.view);
     if (target.dataset.action === 'toggle-meeting-nav') {
       if (state.view === 'meetings') meetingNavExpanded = !meetingNavExpanded;
     } else if (target.dataset.action === 'toggle-invoice-nav') {
       if (state.view === 'invoices') invoiceNavExpanded = !invoiceNavExpanded;
-    } else if (target.dataset.action && (await run(target.dataset.action, target)) === false) return;
+    } else if (target.dataset.action) {
+      if ((await run(target.dataset.action, target)) === false) return;
+      addedTask = target.dataset.action === 'add-task';
+    }
   } catch (error) {
     setMessage(error.message, true);
   } finally {
     document.body.inert = false;
   }
   render();
-  if (target.dataset.action === 'sort-tasks') {
+  if (addedTask) {
+    revealAddedMeetingTask(target.dataset.index);
+  } else if (target.dataset.action === 'sort-tasks') {
     document.querySelector(`[data-task-group="${target.closest('[data-task-group]')?.dataset.taskGroup}"] [data-action="sort-tasks"][data-sort="${target.dataset.sort}"]`)?.focus();
   } else if (target.dataset.action === 'toggle-decision-details' || target.dataset.action === 'toggle-task-details') {
     document.querySelectorAll(`[data-action="${target.dataset.action}"]`).forEach(button => {

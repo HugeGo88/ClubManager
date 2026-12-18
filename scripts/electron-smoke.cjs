@@ -1807,8 +1807,11 @@ async function main() {
           setInput('[data-point="0"][data-field="responsible"]', 'TOP Leitung & Team');
           setInput('[data-point="1"][data-field="headline"]', 'Budget');
           setInput('[data-point="1"][data-field="type"]', 'decision');
-          if (document.querySelector('[data-action="add-task"][data-index="1"]')) throw new Error('Decision TOP must not allow adding tasks');
           const voteSelect = document.querySelector('[data-point="1"][data-vote-result]');
+          const decisionCard = voteSelect.closest('section');
+          if (decisionCard.querySelector('[data-action="add-task"]') || decisionCard.textContent.includes('Aufgaben')) {
+            throw new Error('A decision TOP without tasks must not show the task section');
+          }
           const voteOptions = [...voteSelect.options].map(option => option.textContent);
           if (voteOptions.join('|') !== 'Kein Ergebnis ausgewählt|Einstimmig angenommen|Einstimmig abgelehnt|Angenommen mit|Abgelehnt mit') {
             throw new Error('Unexpected vote options: ' + voteOptions);
@@ -1827,10 +1830,55 @@ async function main() {
           const initialEditor = document.querySelector('[data-markdown-editor="0"] .cm-content');
           initialEditor.focus();
           document.execCommand('insertText', false, 'Den **Veranstaltungsplan** und den Veranstaltungsort besprechen.');
-          await click('[data-action="add-task"][data-index="0"]');
-          await waitFor(() => document.querySelector('[data-point="0"][data-task="0"][data-field="description"]'));
+          const addTaskSelector = '[data-action="add-task"][data-index="0"]';
+          const emptyAddTask = document.querySelector(addTaskSelector);
+          if (emptyAddTask.previousElementSibling?.textContent !== 'Aufgaben') {
+            throw new Error('An empty TOP must show add-task just below the task heading');
+          }
+          const addTask = async (index, bottomGap) => {
+            const before = document.querySelector('.content');
+            before.scrollTop += document.querySelector(addTaskSelector).getBoundingClientRect().bottom -
+              before.getBoundingClientRect().bottom + bottomGap;
+            const previousScroll = before.scrollTop;
+            await click(addTaskSelector);
+            const description = await waitFor(() => document.querySelector('[data-point="0"][data-task="' + index + '"][data-field="description"]'));
+            const button = document.querySelector(addTaskSelector);
+            const row = description.closest('.meeting-task-row');
+            const content = button.closest('.content');
+            const visibleTop = document.querySelector('.meeting-toolbar').getBoundingClientRect().bottom;
+            const visibleBottom = content.getBoundingClientRect().bottom;
+            if (button.previousElementSibling !== row || document.activeElement !== button ||
+                button.getBoundingClientRect().bottom > visibleBottom + 1 ||
+                button.getBoundingClientRect().top < visibleTop - 1) {
+              throw new Error('Add-task must follow the new row and remain visible and focused');
+            }
+            return { rowTop: row.getBoundingClientRect().top, visibleTop, scrolled: content.scrollTop - previousScroll };
+          };
+          const firstTask = await addTask(0, 240);
+          if (Math.abs(firstTask.scrolled) > 1 || firstTask.rowTop < firstTask.visibleTop - 1) {
+            throw new Error('Adding a task that already fits must not move the viewport');
+          }
           setInput('[data-point="0"][data-task="0"][data-field="description"]', 'Veranstaltungsort kontaktieren');
           setInput('[data-point="0"][data-task="0"][data-field="responsible"]', 'Alex Beispiel');
+          for (let index = 1; index <= 8; index++) {
+            const task = await addTask(index, 1);
+            if (task.scrolled <= 1 || task.rowTop < task.visibleTop - 1) {
+              throw new Error('Adding a task at the bottom must reveal the new row below the toolbar');
+            }
+          }
+          const tallTaskStyle = document.createElement('style');
+          tallTaskStyle.nonce = 'clubmanager-editor';
+          tallTaskStyle.textContent = '.meeting-task-row:has([data-point="0"][data-task="9"]) { min-height: 100vh; }';
+          document.head.append(tallTaskStyle);
+          const tallTask = await addTask(9, 1);
+          if (tallTask.rowTop >= tallTask.visibleTop - 1) {
+            throw new Error('A task taller than the viewport must give visibility priority to the add-task button');
+          }
+          tallTaskStyle.remove();
+          for (let index = 9; index >= 1; index--) {
+            await click('[data-action="remove-task"][data-index="0"][data-task="' + index + '"]');
+            await waitFor(() => !document.querySelector('[data-action="remove-task"][data-index="0"][data-task="' + index + '"]'));
+          }
           setInput('[data-point="0"][data-field="type"]', 'decision');
           if (document.querySelector('[data-point="0"][data-field="type"]').value !== 'discussion' ||
               !document.querySelector('.notice.error')?.textContent.includes('Entfernen Sie zuerst die Aufgaben')) {

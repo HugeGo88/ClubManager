@@ -35,6 +35,8 @@ Wählen Sie **Sitzungen → Neue Sitzung**, geben Sie Titel und Datum ein und er
 
 Details können in Markdown geschrieben und mit den Formatierungsschaltflächen bearbeitet werden. Aufgaben unter einem TOP haben eine Beschreibung, Verantwortliche und optional ein Fälligkeitsdatum. Bei Entscheidungen können Sie ein Abstimmungsergebnis und gegebenenfalls Stimmenzahlen erfassen. Neue Aufgaben können nur bei Informations- und Diskussionsthemen hinzugefügt werden.
 
+**Aufgabe hinzufügen** steht unter der Aufgabenliste des jeweiligen TOPs. Nach dem Hinzufügen scrollt die Ansicht bei Bedarf zur neuen Aufgabe. Wenn der Platz nicht für die ganze Aufgabe und die Schaltfläche reicht, bleibt die Schaltfläche sichtbar.
+
 Speichern Sie die Sitzung mit **Sitzung speichern** oder Strg+S (auf macOS auch Cmd+S). Die Liste kann nach Titel oder Datum durchsucht werden. Vor einem Datenordnerwechsel können Sie ungespeicherte Änderungen speichern, verwerfen oder den Wechsel abbrechen. Wenn das Speichern fehlschlägt, bleiben Ordner und Änderungen erhalten.
 
 Mit **Sitzung löschen** entfernen Sie eine gespeicherte Sitzung und ihr exportiertes PDF dauerhaft aus dem Datenordner. Bestätigen Sie den Löschdialog. Ungespeicherte Änderungen müssen vorher verworfen werden; bei Änderungen am Datensatz seit dem Laden wird das Löschen abgelehnt.

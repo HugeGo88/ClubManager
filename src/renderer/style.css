@@ -170,6 +170,7 @@ button:disabled { opacity: .45; cursor: default; }
 .meeting-task-row { flex-wrap: wrap; }
 .meeting-task-row > label:not(.checkbox) { flex: 1 1 145px; }
 .meeting-task-row > label.checkbox { flex: 0 0 auto; }
+.meeting-add-task { margin-top: 12px; }
 .task-completed-date { color: #667487; font-size: 13px; }
 .status { font-size: 13px; color: #667487; }
 .notice { padding: 12px 14px; background: #eef5ff; border-radius: 6px; color: #35567c; }
