@@ -1,5 +1,24 @@
 [
   {
+    "version": "0.1.16",
+    "date": "2026-12-18",
+    "sections": [
+      {
+        "title": "Allgemein",
+        "changes": [
+          "Lösch- und Entfernen-Schaltflächen zeigen platzsparend ein einheitliches Papierkorb-Symbol."
+        ]
+      },
+      {
+        "title": "Sitzungen",
+        "changes": [
+          "TOPs lassen sich einklappen und per Ziehgriff oder Pfeiltasten neu ordnen.",
+          "Aufgaben stehen übersichtlicher untereinander. Mehrzeilige Beschreibungen wachsen mit und behalten ihre Zeilenumbrüche auch in der Aufgabenübersicht und im PDF."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.15",
     "date": "2026-11-26",
     "sections": [
