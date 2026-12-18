@@ -625,6 +625,10 @@ async function refreshFolderModules({ onlyIfFolder = false, onReloadError = erro
 }
 
 async function adoptActiveFolder(result) {
+  if (state.folder !== result.folder) {
+    invoiceState.settings = null;
+    invoiceState.settingsRevision = null;
+  }
   state.folder = result.folder;
   adoptModuleSettings(result);
   ensureAvailableView();
@@ -1136,6 +1140,33 @@ function letterPlaceholderRows() {
   }).join('');
 }
 
+function clubSettingsCard() {
+  const settings = invoiceState.settings;
+  const disabled = state.folder && settings ? '' : 'disabled';
+  const field = (key, label) =>
+    `<label>${label}<input data-club-setting="${key}" value="${escape(settings?.[key] ?? '')}" ${disabled}></label>`;
+  return `<div class="card">
+    <h2>Vereinsdaten</h2>
+    <p>Diese Angaben gelten für den aktiven Datenordner. Ausstellerdaten und Bankverbindung werden für neue Rechnungen verwendet.</p>
+    ${field('issuerName', 'Name des Ausstellers')}
+    ${settings?.issuerAddress && !settings.issuerStreet && !settings.issuerPostalCode && !settings.issuerCity
+      ? `<p>Gespeicherte Anschrift: <span class="path">${escape(settings.issuerAddress)}</span></p>` : ''}
+    <div class="fields">${field('issuerStreet', 'Straße und Hausnummer')}${field('issuerPostalCode', 'PLZ')}${field('issuerCity', 'Ort')}</div>
+    <div class="fields">
+      <label>Art der Ausstellerkennung<select data-club-setting="issuerIdentifierType" ${disabled}>
+        ${options([['registration', 'Vereins-/Handelsregisterkennung'], ['vat', 'Umsatzsteuer-ID']], settings?.issuerIdentifierType)}
+      </select></label>
+      ${field('issuerIdentifier', 'Ausstellerkennung')}
+    </div>
+    <h3>Bankverbindung</h3>
+    ${field('bankName', 'Bank')}
+    <div class="fields">${field('iban', 'IBAN')}${field('bic', 'BIC (optional)')}</div>
+    <h3>Vorsitz</h3>
+    <div class="fields">${field('chair', '1. Vorsitz (optional)')}${field('deputyChair', '2. Vorsitz (optional)')}</div>
+    <button type="button" class="action primary" data-action="save-club-settings" ${disabled}>Vereinsdaten speichern</button>
+  </div>`;
+}
+
 function settingsView() {
   const selected = settingsTab === 'general' ? null : MODULES.find(([id]) => id === settingsTab);
   const tabs = [['general', 'Allgemein'], ...MODULES.map(([id, name]) => [id, name])];
@@ -1168,11 +1199,6 @@ function settingsView() {
         ${letterState.signatures.map(item => `<div class="row"><span>${escape(item.name)} — <span class="path">${escape(item.path)}</span></span>${trashButton('remove-signature', `Unterschrift ${item.name} entfernen`, `data-id="${escape(item.id)}"`)}</div>`).join('')}
         <button class="action" data-action="choose-signature" ${state.folder ? '' : 'disabled'}>Unterschrift hinzufügen</button>` : ''}
       ${selected[0] === 'invoices' ? `<h2>Rechnungseinstellungen</h2>
-        <label>Name des Ausstellers<input data-invoice-setting="issuerName" value="${escape(invoiceState.settings?.issuerName || '')}" ${state.folder ? '' : 'disabled'}></label>
-        <div class="fields"><label>Straße und Hausnummer des Ausstellers<input data-invoice-setting="issuerStreet" value="${escape(invoiceState.settings?.issuerStreet || '')}" ${state.folder ? '' : 'disabled'}></label><label>PLZ des Ausstellers<input data-invoice-setting="issuerPostalCode" value="${escape(invoiceState.settings?.issuerPostalCode || '')}" ${state.folder ? '' : 'disabled'}></label><label>Ort des Ausstellers<input data-invoice-setting="issuerCity" value="${escape(invoiceState.settings?.issuerCity || '')}" ${state.folder ? '' : 'disabled'}></label></div>
-        <div class="fields"><label>Art der Ausstellerkennung<select data-invoice-setting="issuerIdentifierType" ${state.folder ? '' : 'disabled'}><option value="registration" ${invoiceState.settings?.issuerIdentifierType !== 'vat' ? 'selected' : ''}>Vereins-/Handelsregisterkennung</option><option value="vat" ${invoiceState.settings?.issuerIdentifierType === 'vat' ? 'selected' : ''}>Umsatzsteuer-ID</option></select></label><label>Ausstellerkennung<input data-invoice-setting="issuerIdentifier" value="${escape(invoiceState.settings?.issuerIdentifier || '')}" ${state.folder ? '' : 'disabled'}></label></div>
-        <label>Bank<input data-invoice-setting="bankName" value="${escape(invoiceState.settings?.bankName || '')}" ${state.folder ? '' : 'disabled'}></label>
-        <div class="fields"><label>IBAN<input data-invoice-setting="iban" value="${escape(invoiceState.settings?.iban || '')}" ${state.folder ? '' : 'disabled'}></label><label>BIC (optional)<input data-invoice-setting="bic" value="${escape(invoiceState.settings?.bic || '')}" ${state.folder ? '' : 'disabled'}></label></div>
         <label>Standardzahlungsfrist in Tagen<input type="number" min="0" step="1" data-invoice-setting="paymentDays" value="${escape(invoiceState.settings?.paymentDays ?? 14)}" ${state.folder ? '' : 'disabled'}></label>
         <div class="fields"><label>Rechnungsnummern-Präfix<input data-invoice-setting="invoicePrefix" maxlength="10" value="${escape(invoiceState.settings?.invoicePrefix || 'RE')}" ${state.folder ? '' : 'disabled'}></label><label>Rechnungsnummern-Startwert<input type="number" min="1" step="1" data-invoice-setting="invoiceStartNumber" value="${escape(invoiceState.settings?.invoiceStartNumber ?? 1)}" ${state.folder ? '' : 'disabled'}></label></div>
         <p class="muted">Ausgestellte Rechnungen verwenden die EN-16931-Steuerkategorie „nicht im Anwendungsbereich der Umsatzsteuer“ (O). Es wird keine Umsatzsteuer berechnet oder ausgewiesen.</p>
@@ -1215,6 +1241,7 @@ function settingsView() {
             </li>`).join('')}
           </ul>` : ''}
       </div>
+      ${clubSettingsCard()}
       <div class="card"><h2>Gemeinsame CSS-Datei für PDF-Dokumente</h2>
         <p>Diese CSS-Datei gilt für Sitzungsprotokolle, Rechnungen und Briefe in diesem Datenordner. Die Gestaltung der App bleibt unverändert.</p>
         <p class="path" data-protocol-css>${escape(state.protocolCss || 'Standardlayout wird verwendet')}</p>
@@ -1462,12 +1489,17 @@ async function run(action, target) {
       await changeView('settings');
       settingsTab = 'invoices';
       break;
+    case 'save-club-settings':
     case 'save-invoice-settings': {
-      const settings = { issuerCountryCode: invoiceState.settings?.issuerCountryCode };
-      app.querySelectorAll('[data-invoice-setting]').forEach(input => {
-        settings[input.dataset.invoiceSetting] = ['paymentDays', 'invoiceStartNumber'].includes(input.dataset.invoiceSetting)
-          ? Number(input.value) : input.value;
+      if (!state.folder || !invoiceState.settings) throw new Error('Laden Sie die Einstellungen des aktiven Datenordners neu.');
+      const clubSettings = action === 'save-club-settings';
+      const settings = { ...invoiceState.settings };
+      app.querySelectorAll(clubSettings ? '[data-club-setting]' : '[data-invoice-setting]').forEach(input => {
+        const field = clubSettings ? input.dataset.clubSetting : input.dataset.invoiceSetting;
+        settings[field] = ['paymentDays', 'invoiceStartNumber'].includes(field) ? Number(input.value) : input.value;
       });
+      if (clubSettings && ['issuerStreet', 'issuerPostalCode', 'issuerCity'].some(field =>
+        settings[field] !== invoiceState.settings[field])) delete settings.issuerAddress;
       const result = await window.club.saveInvoiceSettings(settings, {
         folder: state.folder,
         revision: invoiceState.settingsRevision
@@ -1477,7 +1509,7 @@ async function run(action, target) {
       } else {
         invoiceState.settings = result.settings;
         invoiceState.settingsRevision = result.revision;
-        setMessage('Rechnungseinstellungen wurden gespeichert.');
+        setMessage(clubSettings ? 'Vereinsdaten wurden gespeichert.' : 'Rechnungseinstellungen wurden gespeichert.');
       }
       break;
     }

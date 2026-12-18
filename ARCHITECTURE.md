@@ -126,9 +126,13 @@ settings.json in userData    user-selected data folder
   each day it covers. Enabling
   Rechnungen exposes Kalender as a submodule; disabling Rechnungen hides both
   Rechnung views and rejects navigation to them.
-- Invoice drafts are folder-local records below `invoices/`, while issuer,
-  bank, payment-term and invoice-number settings are stored in the same module
-  directory. Issuance reserves a prefix/year/sequence number, freezes the
+- Invoice drafts are folder-local records below `invoices/`. The existing
+  revision-checked settings record in that directory stores issuer and bank
+  details, optional chair names, payment terms and numbering. The renderer
+  edits club data in General even when Invoices is disabled, and edits payment
+  terms and numbering in Invoices. Both forms preserve fields from the other
+  form on save. Chair names are not used in documents.
+  Issuance reserves a prefix/year/sequence number, freezes the
   invoice and issuer data, and stores the initial PDF under `invoices/pdf/`.
   Issued records cannot be edited or issued again. A deliberate layout
   redesign reuses the frozen snapshot and must produce the same invoice XML

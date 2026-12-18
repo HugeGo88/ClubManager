@@ -260,6 +260,11 @@ function validateInvoiceSettings(settings) {
   if (!Number.isSafeInteger(invoiceStartNumber) || invoiceStartNumber < 1) {
     throw new Error('Der Rechnungsnummern-Startwert muss eine positive ganze Zahl sein.');
   }
+  const chair = settings.chair === undefined ? '' : settings.chair;
+  const deputyChair = settings.deputyChair === undefined ? '' : settings.deputyChair;
+  if (typeof chair !== 'string' || typeof deputyChair !== 'string') {
+    throw new Error('Die Angaben zum Vereinsvorsitz sind ungültig.');
+  }
   return {
     issuerName: settings.issuerName,
     issuerAddress: [issuerStreet, `${issuerPostalCode} ${issuerCity}`.trim()].filter(Boolean).join('\n') || legacyAddress,
@@ -272,6 +277,8 @@ function validateInvoiceSettings(settings) {
     bankName: settings.bankName,
     iban: settings.iban,
     bic: settings.bic,
+    chair,
+    deputyChair,
     paymentDays: settings.paymentDays,
     invoicePrefix,
     invoiceStartNumber
@@ -287,7 +294,7 @@ async function loadInvoiceSettings(folder) {
     if (error.code === 'ENOENT') {
       return {
         settings: {
-          issuerName: '', issuerAddress: '', bankName: '', iban: '', bic: '', paymentDays: 14,
+          issuerName: '', issuerAddress: '', bankName: '', iban: '', bic: '', chair: '', deputyChair: '', paymentDays: 14,
           invoicePrefix: 'RE', invoiceStartNumber: 1, issuerStreet: '', issuerPostalCode: '',
           issuerCity: '', issuerCountryCode: 'DE', issuerIdentifier: '', issuerIdentifierType: 'registration'
         },

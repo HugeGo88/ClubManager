@@ -125,6 +125,9 @@ items are still open, partially implemented, or ongoing design goals.
 
 ### Invoices
 
+- [x] Maintain folder-local issuer, bank and optional chair details in General
+  Settings, even when Invoices is disabled. Chair details are not printed.
+
 - [x] Subscribe to one ICS calendar URL for the active data folder and show
   ordinary timed events in a read-only month view under Rechnungen (#21).
 - [x] Open read-only event details and show remaining events from crowded days

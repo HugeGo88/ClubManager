@@ -352,27 +352,56 @@ async function invoiceDraftSmoke(window) {
     await waitFor(() => document.querySelector('[data-view="invoices"]'));
     const modules = await window.club.getModules();
     const folder = await window.club.getFolder();
-    await window.club.setModules({ ...modules, invoices: true }, {
+    await window.club.setModules({ ...modules, invoices: false }, {
       folder,
       revision: (await window.club.reloadModules()).revision
     });
-    await waitFor(() => !document.querySelector('[data-module-nav="invoices"]').hidden);
     const initialSettings = await window.club.getInvoiceSettings();
     const foreignSettings = await window.club.saveInvoiceSettings({
-      ...initialSettings.settings, issuerCountryCode: 'AT'
+      ...initialSettings.settings, issuerName: 'Vorhandener Verein', bankName: 'Vorhandene Bank', issuerCountryCode: 'AT'
     }, { folder, revision: initialSettings.revision });
     if (foreignSettings.conflict) throw new Error(foreignSettings.conflict);
     document.querySelector('[data-view="settings"]').click();
     await waitFor(() => document.querySelector('[data-settings-tab="invoices"]'));
+    if (!document.querySelector('[data-module-nav="invoices"]').hidden) {
+      throw new Error('Invoices must be disabled while testing the club settings');
+    }
+    const generalTab = document.querySelector('[data-settings-tab="general"]');
+    if (generalTab.getAttribute('aria-selected') !== 'true') generalTab.click();
+    const clubField = key => document.querySelector('[data-club-setting="' + key + '"]');
+    const saveClub = await waitFor(() => !document.body.inert && document.querySelector('[data-action="save-club-settings"]:enabled'));
+    if (clubField('issuerName').value !== 'Vorhandener Verein' || clubField('bankName').value !== 'Vorhandene Bank' ||
+        clubField('chair').value !== '' || clubField('deputyChair').value !== '' || clubField('issuerCountryCode')) {
+      throw new Error('General settings must show existing club data and blank optional chairs with invoices disabled');
+    }
+    clubField('deputyChair').value = 'Alex Beispiel';
+    saveClub.click();
+    await waitFor(() => {
+      if (document.body.inert) return false;
+      const error = document.querySelector('.notice.error');
+      if (error) throw new Error('Saving club data failed: ' + error.textContent);
+      return document.querySelector('.notice')?.textContent.includes('Vereinsdaten wurden gespeichert');
+    });
+    if ((await window.club.getInvoiceSettings()).settings.deputyChair !== 'Alex Beispiel') {
+      throw new Error('The second chair must persist without a first chair');
+    }
+    await window.club.setModules({ ...modules, invoices: true }, {
+      folder,
+      revision: (await window.club.reloadModules()).revision
+    });
+    document.querySelector('[data-action="reload-modules"]').click();
+    await waitFor(() => !document.querySelector('[data-module-nav="invoices"]').hidden);
     document.querySelector('[data-settings-tab="invoices"]').click();
     await waitFor(() => document.querySelector('[data-action="choose-invoice-template"]'));
-    if (document.querySelector('[data-invoice-setting="issuerCountryCode"]')) {
-      throw new Error('Issuer country code must not be editable in settings');
+    if (document.querySelector('[data-club-setting], [data-invoice-setting="issuerName"], [data-invoice-setting="bankName"]')) {
+      throw new Error('Club fields must appear only in the general settings');
     }
     document.querySelector('[data-action="save-invoice-settings"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('.notice')?.textContent.includes('Rechnungseinstellungen wurden gespeichert'));
-    if ((await window.club.getInvoiceSettings()).settings.issuerCountryCode !== 'AT') {
-      throw new Error('Saving invoice settings must preserve an existing issuer country code');
+    const clubSettings = (await window.club.getInvoiceSettings()).settings;
+    if (clubSettings.issuerCountryCode !== 'AT' || clubSettings.deputyChair !== 'Alex Beispiel' ||
+        clubSettings.issuerName !== 'Vorhandener Verein' || clubSettings.bankName !== 'Vorhandene Bank') {
+      throw new Error('Saving invoice settings must preserve the club data');
     }
     document.querySelector('[data-action="choose-invoice-template"]').click();
     await waitFor(() => document.querySelector('.notice.error')?.textContent.includes('Pflichtplatzhalter'));
