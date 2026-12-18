@@ -64,6 +64,31 @@ test('validates letter fields and safely renders templates and optional sections
   assert.doesNotMatch(letterHtml({ ...partial, address: { ...partial.address, city: '' } }, '', []), /class="letter-address"/);
 });
 
+test('renders club sender line, optional contact block, footer and long date from club data', () => {
+  const value = letter();
+  const club = {
+    issuerName: 'CVJM <Walheim>', issuerStreet: 'Hauptstraße 66', issuerPostalCode: '74399', issuerCity: 'Walheim',
+    bankName: 'VR-Bank', iban: 'DE10', bic: 'GENODES1VBB', secondAccountLabel: 'Spendenkonto', secondIban: 'DE20',
+    chair: 'Anna', deputyChair: '', treasurer: 'Ben', registerEntry: 'Amtsgericht Stuttgart, VR 1', taxNumber: '',
+    contactTitle: 'Vorstand', contactName: 'Alex & Sam', contactRole: '', contactPhone: '0711', contactEmail: 'info@example.org'
+  };
+  const template = '<main>{{sender_line}}{{address}}{{contact}}<p>{{date_long}}</p>{{content}}{{club_footer}}</main>';
+  validateLetterTemplate(template);
+  const withoutContact = letterHtml(value, '', [], template, [], club);
+  assert.match(withoutContact, /<div class="club-sender-line"><span>CVJM &lt;Walheim&gt;<\/span><span>Hauptstraße 66<\/span><span>74399 Walheim<\/span><\/div>/);
+  assert.match(withoutContact, /<p>15\. November 2026<\/p>/);
+  assert.doesNotMatch(withoutContact, /club-contact/);
+  assert.match(withoutContact, /Spendenkonto[\s\S]*IBAN: DE20/);
+  assert.match(withoutContact, /1\. Vorsitz:<\/span> Anna[\s\S]*Kasse:<\/span> Ben/);
+  assert.doesNotMatch(withoutContact, /2\. Vorsitz|Steuernummer|Mobil|undefined/);
+  const withContact = letterHtml({ ...value, includeContact: true }, '', [], template, [], club);
+  assert.match(withContact, /<div class="club-contact"><div class="club-contact-title">Vorstand<\/div><div>Alex &amp; Sam<\/div>/);
+  assert.match(withContact, /Telefon: 0711[\s\S]*E-Mail: info@example\.org/);
+  assert.doesNotMatch(letterHtml({ ...value, includeAddress: false }, '', [], template, [], club), /club-sender-line/);
+  assert.throws(() => validateLetter({ ...value, includeContact: 'yes' }), /Briefdaten/);
+  assert.throws(() => validateLetterPlaceholders([{ key: 'club_footer', value: '' }]), /Briefplatzhalter/);
+});
+
 test('validates and safely renders folder-wide custom letter placeholders', () => {
   const value = letter();
   const custom = [

@@ -17,11 +17,16 @@ const PLACEHOLDERS = Object.freeze([
   'bank_name',
   'iban',
   'bic',
-  'girocode'
+  'girocode',
+  'sender_line',
+  'contact',
+  'club_footer'
 ]);
-const REQUIRED_PLACEHOLDERS = PLACEHOLDERS.filter(name =>
-  !['recipient_company', 'bic'].includes(name));
-const STRUCTURED_PLACEHOLDERS = new Set(['items', 'girocode']);
+const OPTIONAL_PLACEHOLDERS = new Set(['recipient_company', 'bic', 'sender_line', 'contact', 'club_footer']);
+const REQUIRED_PLACEHOLDERS = PLACEHOLDERS.filter(name => !OPTIONAL_PLACEHOLDERS.has(name));
+// The generated club footer always contains the issuer name, address and bank account.
+const FOOTER_COVERED_PLACEHOLDERS = new Set(['issuer_name', 'issuer_address', 'bank_name', 'iban']);
+const STRUCTURED_PLACEHOLDERS = new Set(['items', 'girocode', 'sender_line', 'contact', 'club_footer']);
 const PLACEHOLDER_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const ALLOWED_TAGS = [
   'address', 'article', 'aside', 'b', 'br', 'caption', 'dd', 'div', 'dl', 'dt',
@@ -90,7 +95,8 @@ function validateInvoiceTemplate(template) {
     inserted.add(name);
     return markers.get(name);
   });
-  const missing = REQUIRED_PLACEHOLDERS.filter(name => !inserted.has(name));
+  const missing = REQUIRED_PLACEHOLDERS.filter(name => !inserted.has(name) &&
+    !(inserted.has('club_footer') && FOOTER_COVERED_PLACEHOLDERS.has(name)));
   if (missing.length) {
     throw new Error(`Die Rechnungsvorlage lässt Pflichtplatzhalter aus: ${missing.map(name => `{{${name}}}`).join(', ')}`);
   }

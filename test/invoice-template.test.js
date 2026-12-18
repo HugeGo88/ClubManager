@@ -49,6 +49,14 @@ test('validates required invoice fields only when usable template text contains 
   }
 });
 
+test('a club footer replaces the issuer and bank placeholders it always prints', () => {
+  const covered = ['issuer_name', 'issuer_address', 'bank_name', 'iban'];
+  const rest = requiredPlaceholders.filter(key => !covered.includes(key)).map(key => `{{${key}}}`).join(' ');
+  assert.doesNotThrow(() => validateInvoiceTemplate(template(`{{sender_line}} {{contact}} ${rest} {{club_footer}}`)));
+  assert.throws(() => validateInvoiceTemplate(template(rest)), /issuer_name/);
+  assert.throws(() => validateInvoiceTemplate(template(`${rest.replace('{{issuer_identifier}}', '')} {{club_footer}}`)), /issuer_identifier/);
+});
+
 test('packaged invoice template includes all required visible placeholders', async () => {
   const packaged = await fs.readFile(path.join(__dirname, '../src/shared/invoice.html'), 'utf8');
   assert.doesNotThrow(() => validateInvoiceTemplate(packaged));

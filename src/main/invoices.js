@@ -8,6 +8,7 @@ const { parseQuantity, calculateInvoiceTotal, formatCents } = require('../shared
 const { paymentState } = require('../shared/invoice-payments');
 const { buildEpcPayload, normalizeIban } = require('./invoice-epc');
 const { validateInvoiceTemplate, renderInvoiceTemplate } = require('./invoice-template');
+const { CLUB_TEXT_FIELDS, clubTextFields, clubDetails, clubBlocks } = require('./club-document');
 const lockfile = require('proper-lockfile');
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -260,11 +261,10 @@ function validateInvoiceSettings(settings) {
   if (!Number.isSafeInteger(invoiceStartNumber) || invoiceStartNumber < 1) {
     throw new Error('Der Rechnungsnummern-Startwert muss eine positive ganze Zahl sein.');
   }
-  const chair = settings.chair === undefined ? '' : settings.chair;
-  const deputyChair = settings.deputyChair === undefined ? '' : settings.deputyChair;
-  if (typeof chair !== 'string' || typeof deputyChair !== 'string') {
-    throw new Error('Die Angaben zum Vereinsvorsitz sind ungültig.');
+  if (CLUB_TEXT_FIELDS.some(field => settings[field] !== undefined && typeof settings[field] !== 'string')) {
+    throw new Error('Die Vereinsdaten sind ungültig.');
   }
+  const clubFields = Object.fromEntries(CLUB_TEXT_FIELDS.map(field => [field, settings[field] ?? '']));
   return {
     issuerName: settings.issuerName,
     issuerAddress: [issuerStreet, `${issuerPostalCode} ${issuerCity}`.trim()].filter(Boolean).join('\n') || legacyAddress,
@@ -277,8 +277,7 @@ function validateInvoiceSettings(settings) {
     bankName: settings.bankName,
     iban: settings.iban,
     bic: settings.bic,
-    chair,
-    deputyChair,
+    ...clubFields,
     paymentDays: settings.paymentDays,
     invoicePrefix,
     invoiceStartNumber
@@ -294,7 +293,8 @@ async function loadInvoiceSettings(folder) {
     if (error.code === 'ENOENT') {
       return {
         settings: {
-          issuerName: '', issuerAddress: '', bankName: '', iban: '', bic: '', chair: '', deputyChair: '', paymentDays: 14,
+          issuerName: '', issuerAddress: '', bankName: '', iban: '', bic: '',
+          ...Object.fromEntries(CLUB_TEXT_FIELDS.map(field => [field, ''])), paymentDays: 14,
           invoicePrefix: 'RE', invoiceStartNumber: 1, issuerStreet: '', issuerPostalCode: '',
           issuerCity: '', issuerCountryCode: 'DE', issuerIdentifier: '', issuerIdentifierType: 'registration'
         },
@@ -371,6 +371,7 @@ function validateIssuance(invoice, settings) {
       iban,
       bic
     },
+    club: clubTextFields(normalized),
     totalCents: total.cents
   };
 }
@@ -654,6 +655,7 @@ function invoiceHtml(invoice, settings, options = {}) {
   const service = invoice.servicePeriodStart || invoice.servicePeriodEnd
     ? `Leistungszeitraum: ${escapeHtml([invoice.servicePeriodStart, invoice.servicePeriodEnd].filter(Boolean).map(formatDate).join(' – '))}`
     : `Leistungsdatum: ${escapeHtml(formatDate(invoice.serviceDate))}`;
+  const blocks = clubBlocks(clubDetails(settings, settings.issuer ? issuer : null, settings.club));
   const qr = options.qrDataUrl
     ? `<section class="payment-code"><div><h2>Per GiroCode bezahlen</h2><p>Scannen Sie den Code mit Ihrer Banking-App.</p></div><img src="${escapeHtml(options.qrDataUrl)}" alt="GiroCode für Rechnung ${escapeHtml(options.number)}"></section>`
     : '';
@@ -680,7 +682,8 @@ function invoiceHtml(invoice, settings, options = {}) {
       bank_name: issuer.bankName || settings.bankName || '',
       iban: issuer.iban || settings.iban || '',
       bic: issuer.bic || settings.bic || '',
-      girocode: qr
+      girocode: qr,
+      ...blocks
     })
     : `<main>
       <h1>Rechnung</h1><p><strong>${escapeHtml(issuer.name || settings.issuerName || '')}</strong></p><p>${issuerAddress}</p>
@@ -695,7 +698,7 @@ function invoiceHtml(invoice, settings, options = {}) {
       ${qr}
     </main>`;
   const sharedCss = String(options.sharedCss || '').replace(/<\/style/gi, '<\\/style');
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><style>
     @page { size: A4; margin: 20mm }
     body { color: #24292f; font: 10pt/1.45 sans-serif; margin: 0 }
     h1 { font-size: 24pt; margin: 0 0 4mm }

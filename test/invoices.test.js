@@ -505,6 +505,24 @@ test('renders reordered custom invoice fields, generated blocks and shared CSS s
   assert.doesNotMatch(html, /<script>/);
 });
 
+test('freezes optional club fields at issuance and renders them in club blocks', async t => {
+  const { folder, issued } = await issuedInvoiceFolder(t);
+  assert.equal(issued.issued.snapshot.club.treasurer, '');
+  const settings = await loadInvoiceSettings(folder);
+  await saveInvoiceSettings(folder, { ...settings.settings, treasurer: 'Später <Neu>', contactName: 'Kontakt' }, settings.revision);
+  const template = `<main>{{sender_line}}{{contact}}{{invoice_number}} {{issuer_identifier}} {{recipient_name}} {{recipient_address}} {{invoice_date}} {{service_details}} {{due_date}} {{items}} {{total}} {{girocode}}{{club_footer}}</main>`;
+  const snapshot = issued.issued.snapshot;
+  const frozen = invoiceHtml(snapshot.invoice, { issuer: snapshot.issuer, club: snapshot.club }, { template, number: snapshot.number });
+  assert.match(frozen, /<div class="club-sender-line"><span>Beispielverein<\/span><span>Vereinsweg 1<\/span><span>12345 Musterstadt<\/span>/);
+  assert.match(frozen, /Beispielbank, BIC: COBADEFFXXX[\s\S]*IBAN: DE89370400440532013000/);
+  assert.doesNotMatch(frozen, /Später|club-contact/);
+  const draftHtml = invoiceHtml(snapshot.invoice, (await loadInvoiceSettings(folder)).settings, { template });
+  assert.match(draftHtml, /Kasse:<\/span> Später &lt;Neu&gt;/);
+  assert.match(draftHtml, /<div class="club-contact"><div>Kontakt<\/div><\/div>/);
+  assert.match(draftHtml, /font-src data:/);
+  await assert.rejects(saveInvoiceSettings(folder, { ...settings.settings, taxNumber: 7 }, null), /Vereinsdaten sind ungültig/);
+});
+
 test('rejects invalid invoice templates again when producing document HTML', () => {
   for (const template of [
     '<main>{{invoice_number}} {{unknown}}</main>',

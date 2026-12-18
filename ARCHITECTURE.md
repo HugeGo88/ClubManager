@@ -128,12 +128,16 @@ settings.json in userData    user-selected data folder
   Rechnung views and rejects navigation to them.
 - Invoice drafts are folder-local records below `invoices/`. The existing
   revision-checked settings record in that directory stores issuer and bank
-  details, optional chair names, payment terms and numbering. The renderer
-  edits club data in General even when Invoices is disabled, and edits payment
-  terms and numbering in Invoices. Both forms preserve fields from the other
-  form on save. Chair names are not used in documents.
+  details, optional club fields (board names, second account, register entry,
+  tax number, club phone/fax/website and a contact block), payment terms and
+  numbering. The renderer edits club data in General even when Invoices is
+  disabled, and edits payment terms and numbering in Invoices. Both forms
+  preserve fields from the other form on save.
+  [src/main/club-document.js](src/main/club-document.js) turns club data into
+  escaped `{{sender_line}}`, `{{contact}}` and `{{club_footer}}` HTML blocks
+  for letter and invoice templates; empty values are omitted.
   Issuance reserves a prefix/year/sequence number, freezes the
-  invoice and issuer data, and stores the initial PDF under `invoices/pdf/`.
+  invoice, issuer and optional club fields, and stores the initial PDF under `invoices/pdf/`.
   Issued records cannot be edited or issued again. A deliberate layout
   redesign reuses the frozen snapshot and must produce the same invoice XML
   hash; it appends a PDF revision without changing invoice facts or number.
@@ -353,7 +357,8 @@ settings.json in userData    user-selected data folder
 meeting data, escapes text and converts Markdown using `marked` followed by
 `sanitize-html`. The main process loads it in a hidden isolated Electron window
 and uses `printToPDF`; the result replaces the meeting's previous export.
-Document CSP blocks external resources. The packaged default stylesheets are
+Document CSP blocks external resources; only `data:` images and fonts are
+allowed, so the shared CSS can embed `@font-face` fonts. The packaged default stylesheets are
 [src/shared/document.css](src/shared/document.css) for Meetings and
 [src/shared/letter.css](src/shared/letter.css) for Letters. A data folder's
 optional `customizations/pdf.css` is shared by Meetings, Invoices and Letters
@@ -366,8 +371,11 @@ chair and recorder names and generated attendance, TOP and open-task sections us
 documented placeholders, including `{{chair}}` and `{{recorder}}`;
 template HTML is sanitized and validated both on import and export. Without a
 local template the existing built-in layout is used.
-The optional letter-specific HTML body template places the address, date, title,
-content and signatures using their documented placeholders. The packaged letter
+The optional letter-specific HTML body template places the address, date
+(`{{date}}` or the written-out `{{date_long}}`), club blocks, title,
+content and signatures using their documented placeholders. The sender line
+is emitted only with an address field and the contact block only when the
+letter's optional `includeContact` flag is set. The packaged letter
 stylesheet requests Source Sans Pro with system sans-serif fallbacks.
 The packaged invoice template is [src/shared/invoice.html](src/shared/invoice.html);
 the optional folder-local `customizations/invoice.html` is imported and reset
@@ -375,8 +383,10 @@ through Rechnungseinstellungen. It accepts documented invoice-field tokens
 only in visible text nodes; required tokens cannot be supplied by comments,
 attributes, scripts or hidden regions. Unknown tokens, scripts, unsupported
 elements and unsafe token locations fail import and output. User data is
-escaped as text; only the generated positions table and GiroCode markup are
-inserted as HTML. No template loops, conditions or custom-field registry are
+escaped as text; only the generated positions table, GiroCode and club-block
+markup are inserted as HTML. A template containing `{{club_footer}}` may omit
+the issuer name/address, bank name and IBAN tokens because the footer prints
+them. No template loops, conditions or custom-field registry are
 provided. Draft preview uses the selected invoice template and shared PDF CSS.
 Re-layout of an issued invoice appends a durable revision; the latest is the
 default preview/download while earlier revisions remain selectable.

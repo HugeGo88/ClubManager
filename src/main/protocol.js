@@ -130,7 +130,7 @@ function protocolHtml(meeting, css, earlierMeetings = [], template = null) {
     @bottom-left { content: ${cssString(date)}; font: 9pt sans-serif; }
     @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 9pt sans-serif; }
   }`;
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>${pageLayout}</style><style>${css.replace(/<\/style/gi, '<\\/style')}</style></head>
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><style>${pageLayout}</style><style>${css.replace(/<\/style/gi, '<\\/style')}</style></head>
     <body>${body}</body></html>`;
 }
 

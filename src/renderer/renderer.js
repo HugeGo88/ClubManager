@@ -57,7 +57,7 @@ function blankMeeting() {
 }
 
 function blankLetter() {
-  return { id: crypto.randomUUID(), title: '', date: clubDates.localDate(), includeAddress: false,
+  return { id: crypto.randomUUID(), title: '', date: clubDates.localDate(), includeAddress: false, includeContact: false,
     address: { name: '', company: '', street: '', postalCode: '', city: '' }, content: '', signatures: [] };
 }
 
@@ -250,6 +250,7 @@ function letterEditor(letter) {
       <label>Titel / Betreff<input data-letter-field="title" value="${escape(letter.title)}"></label>
       <label>Datum<input type="date" data-letter-field="date" value="${escape(letter.date)}"></label>
     </div>
+    <label class="checkbox"><input type="checkbox" data-letter-field="includeContact" ${letter.includeContact ? 'checked' : ''}> Kontaktblock einfügen</label>
     <label class="checkbox"><input type="checkbox" data-letter-field="includeAddress" ${letter.includeAddress ? 'checked' : ''}> Adressfeld einfügen</label>
     <div data-letter-address ${letter.includeAddress ? '' : 'hidden'}>
       <label>Firma<input data-letter-address-field="company" value="${escape(letter.address.company)}"></label>
@@ -1145,7 +1146,7 @@ function clubSettingsCard() {
     `<label>${label}<input data-club-setting="${key}" value="${escape(settings?.[key] ?? '')}" ${disabled}></label>`;
   return `<div class="card">
     <h2>Vereinsdaten</h2>
-    <p>Diese Angaben gelten für den aktiven Datenordner. Ausstellerdaten und Bankverbindung werden für neue Rechnungen verwendet.</p>
+    <p>Diese Angaben gelten für den aktiven Datenordner. Ausstellerdaten und Bankverbindung werden für neue Rechnungen verwendet. Briefe und Rechnungen können daraus Absenderzeile, Kontaktblock und Fußzeile erzeugen.</p>
     ${field('issuerName', 'Name des Ausstellers')}
     ${settings?.issuerAddress && !settings.issuerStreet && !settings.issuerPostalCode && !settings.issuerCity
       ? `<p>Gespeicherte Anschrift: <span class="path">${escape(settings.issuerAddress)}</span></p>` : ''}
@@ -1159,8 +1160,18 @@ function clubSettingsCard() {
     <h3>Bankverbindung</h3>
     ${field('bankName', 'Bank')}
     <div class="fields">${field('iban', 'IBAN')}${field('bic', 'BIC (optional)')}</div>
-    <h3>Vorsitz</h3>
+    <div class="fields">${field('secondAccountLabel', 'Bezeichnung zweites Konto (optional)')}${field('secondIban', 'IBAN zweites Konto (optional)')}</div>
+    <h3>Vorstand und Vereinsangaben</h3>
     <div class="fields">${field('chair', '1. Vorsitz (optional)')}${field('deputyChair', '2. Vorsitz (optional)')}</div>
+    <div class="fields">${field('treasurer', 'Kasse (optional)')}${field('registerEntry', 'Registereintrag (optional)')}</div>
+    <div class="fields">${field('taxNumber', 'Steuernummer (optional)')}${field('clubWebsite', 'Website (optional)')}</div>
+    <div class="fields">${field('clubPhone', 'Telefon des Vereins (optional)')}${field('clubFax', 'Fax des Vereins (optional)')}</div>
+    <h3>Kontaktblock</h3>
+    <p class="muted">Erscheint in Rechnungen und in Briefen mit „Kontaktblock einfügen“, sofern die Vorlage <code>{{contact}}</code> enthält. Leere Angaben werden ausgelassen.</p>
+    <div class="fields">${field('contactTitle', 'Überschrift, z. B. Vorstand (optional)')}${field('contactName', 'Name (optional)')}</div>
+    <div class="fields">${field('contactRole', 'Funktion (optional)')}${field('contactEmail', 'E-Mail (optional)')}</div>
+    <div class="fields">${field('contactPhone', 'Telefon (optional)')}${field('contactMobile', 'Mobil (optional)')}</div>
+    <div class="fields">${field('contactFax', 'Fax (optional)')}</div>
     <button type="button" class="action primary" data-action="save-club-settings" ${disabled}>Vereinsdaten speichern</button>
   </div>`;
 }
@@ -1182,7 +1193,8 @@ function settingsView() {
         <div class="row"><button class="action" data-action="choose-meeting-template" ${state.folder ? '' : 'disabled'}>HTML-Vorlage importieren</button>${state.meetingTemplate ? button('reset-meeting-template', 'Vorlage zurücksetzen') : ''}</div>
         <p>Die importierte Datei wird bei jedem Export neu gelesen. Bereits exportierte PDFs bleiben unverändert.</p>` : ''}
       ${selected[0] === 'letters' ? `<h2>HTML-Vorlage für Briefe</h2>
-        <p>Platzhalter: <code>{{title}}</code>, <code>{{date}}</code>, <code>{{address}}</code>, <code>{{content}}</code>, <code>{{signatures}}</code>.</p>
+        <p>Platzhalter: <code>{{title}}</code>, <code>{{date}}</code>, <code>{{date_long}}</code>, <code>{{address}}</code>, <code>{{content}}</code>, <code>{{signatures}}</code>, <code>{{sender_line}}</code>, <code>{{contact}}</code>, <code>{{club_footer}}</code>.</p>
+        <p><code>{{sender_line}}</code>, <code>{{contact}}</code> und <code>{{club_footer}}</code> erzeugen Absenderzeile, Kontaktblock und Fußzeile aus den Vereinsdaten. Die Absenderzeile erscheint nur mit Adressfeld, der Kontaktblock nur bei „Kontaktblock einfügen“.</p>
         <p class="path" data-letter-template>${escape(letterState.template || 'Standardvorlage wird verwendet')}</p>
         <div class="row"><button class="action" data-action="choose-letter-template" ${state.folder ? '' : 'disabled'}>HTML-Vorlage importieren</button>${letterState.template ? button('reset-letter-template', 'Vorlage zurücksetzen') : ''}</div>
         <h2>Benutzerdefinierte Briefplatzhalter</h2>
@@ -1202,8 +1214,8 @@ function settingsView() {
         <p class="muted">Ausgestellte Rechnungen verwenden die EN-16931-Steuerkategorie „nicht im Anwendungsbereich der Umsatzsteuer“ (O). Es wird keine Umsatzsteuer berechnet oder ausgewiesen.</p>
         <div class="row"><button class="action primary" data-action="save-invoice-settings" ${state.folder ? '' : 'disabled'}>Rechnungseinstellungen speichern</button></div>
         <h2>HTML-Rechnungsvorlage</h2>
-        <p>Platzhalter: <code>{{invoice_number}}</code>, <code>{{issuer_name}}</code>, <code>{{issuer_address}}</code>, <code>{{issuer_identifier}}</code>, <code>{{recipient_name}}</code>, <code>{{recipient_company}}</code>, <code>{{recipient_address}}</code>, <code>{{invoice_date}}</code>, <code>{{service_details}}</code>, <code>{{due_date}}</code>, <code>{{items}}</code>, <code>{{total}}</code>, <code>{{bank_name}}</code>, <code>{{iban}}</code>, <code>{{bic}}</code>, <code>{{girocode}}</code>.</p>
-        <p><code>{{items}}</code> und <code>{{girocode}}</code> sind sicher erzeugte HTML-Blöcke. Alle übrigen Platzhalter werden als Text eingesetzt. Die Pflichtplatzhalter müssen sichtbar im Vorlagentext stehen.</p>
+        <p>Platzhalter: <code>{{invoice_number}}</code>, <code>{{issuer_name}}</code>, <code>{{issuer_address}}</code>, <code>{{issuer_identifier}}</code>, <code>{{recipient_name}}</code>, <code>{{recipient_company}}</code>, <code>{{recipient_address}}</code>, <code>{{invoice_date}}</code>, <code>{{service_details}}</code>, <code>{{due_date}}</code>, <code>{{items}}</code>, <code>{{total}}</code>, <code>{{bank_name}}</code>, <code>{{iban}}</code>, <code>{{bic}}</code>, <code>{{girocode}}</code>, <code>{{sender_line}}</code>, <code>{{contact}}</code>, <code>{{club_footer}}</code>.</p>
+        <p><code>{{items}}</code>, <code>{{girocode}}</code>, <code>{{sender_line}}</code>, <code>{{contact}}</code> und <code>{{club_footer}}</code> sind sicher erzeugte HTML-Blöcke. Alle übrigen Platzhalter werden als Text eingesetzt. Die Pflichtplatzhalter müssen sichtbar im Vorlagentext stehen; mit <code>{{club_footer}}</code> entfallen <code>{{issuer_name}}</code>, <code>{{issuer_address}}</code>, <code>{{bank_name}}</code> und <code>{{iban}}</code>.</p>
         <p class="path" data-invoice-template>${escape(invoiceState.template || 'Standardvorlage wird verwendet')}</p>
         <div class="row"><button class="action" data-action="choose-invoice-template" ${state.folder ? '' : 'disabled'}>HTML-Vorlage importieren</button>${invoiceState.template ? button('reset-invoice-template', 'Vorlage zurücksetzen') : ''}</div>
         <p>Die gemeinsame PDF-CSS-Datei gilt auch für Rechnungen. Eine ausgestellte Rechnung übernimmt Änderungen erst nach ausdrücklicher Neugestaltung; frühere PDF-Revisionen bleiben erhalten.</p>

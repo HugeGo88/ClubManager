@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.1.17",
+    "date": "2026-12-18",
+    "sections": [
+      {
+        "title": "Allgemein",
+        "changes": [
+          "Schaltflächen und einzeilige Eingabefelder stehen einheitlich hoch auf einer Linie. Checkboxen in Formularzeilen erscheinen feldhoch mit Beschriftung darüber.",
+          "Unter Einstellungen → Allgemein → Vereinsdaten werden Aussteller, Bankverbindungen, Vorstand, Registereintrag, Steuernummer, Website, Telefon, Fax und ein optionaler Kontaktblock zentral gepflegt.",
+          "Eigene PDF-Stylesheets dürfen Schriften als eingebettete Daten-URL enthalten, zum Beispiel für die Hausschrift des Vereins."
+        ]
+      },
+      {
+        "title": "Briefe",
+        "changes": [
+          "Briefvorlagen können Absenderzeile, Kontaktblock, Vereinsfußzeile und ein ausgeschriebenes Datum aus den Vereinsdaten einsetzen.",
+          "Pro Brief lässt sich wählen, ob der Kontaktblock eingefügt wird."
+        ]
+      },
+      {
+        "title": "Rechnungen",
+        "changes": [
+          "Rechnungsvorlagen können Absenderzeile, Kontaktblock und Vereinsfußzeile verwenden. Mit Vereinsfußzeile sind Name, Anschrift und Bankverbindung des Ausstellers nicht mehr als eigene Platzhalter erforderlich."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.16",
     "date": "2026-12-18",
     "sections": [

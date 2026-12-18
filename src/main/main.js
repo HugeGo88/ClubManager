@@ -346,7 +346,7 @@ async function generateInvoiceArtifact(activeFolder, snapshot) {
   const css = await readProtocolCss(cssFile || path.join(__dirname, '../shared/document.css'));
   const templateFile = await documentCustomizations.customizationPath(activeFolder, 'invoiceTemplate');
   const template = await readInvoiceTemplate(templateFile);
-  const html = invoices.invoiceHtml(snapshot.invoice, { issuer: snapshot.issuer }, {
+  const html = invoices.invoiceHtml(snapshot.invoice, { issuer: snapshot.issuer, club: snapshot.club }, {
     number: snapshot.number,
     qrDataUrl: qr.dataUrl,
     sharedCss: css,
@@ -899,9 +899,10 @@ function registerHandlers() {
     letterPlaceholdersRevision = currentPlaceholders.revision;
     const css = await readProtocolCss(cssFile || path.join(__dirname, '../shared/letter.css'));
     const template = templateFile ? await readLetterTemplate(templateFile, letterPlaceholders) : null;
+    const { settings: clubSettings } = await invoices.loadInvoiceSettings(currentFolder);
     const pdfWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false } });
     try {
-      await pdfWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(letters.letterHtml(current.letter, css, images, template, letterPlaceholders))}`);
+      await pdfWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(letters.letterHtml(current.letter, css, images, template, letterPlaceholders, clubSettings))}`);
       const pdf = await pdfWindow.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
       const file = letters.pdfPath(currentFolder, current.letter.id);
       await fs.mkdir(path.dirname(file), { recursive: true });

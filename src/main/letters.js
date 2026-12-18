@@ -4,9 +4,12 @@ const crypto = require('node:crypto');
 const { atomicWrite } = require('./storage');
 const { escapeHtml, markdown, renderTemplate } = require('./protocol');
 const { isDate, formatDate } = require('../shared/dates');
+const { clubDetails, clubBlocks, formatLongDate } = require('./club-document');
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const placeholders = { title: '', date: '', address: '', content: '', signatures: '' };
+const placeholders = {
+  title: '', date: '', date_long: '', address: '', content: '', signatures: '', sender_line: '', contact: '', club_footer: ''
+};
 const customPlaceholderKey = /^[a-z][a-z0-9_]*$/;
 const reservedPlaceholderKeys = new Set(Object.keys(placeholders));
 const addressFields = ['name', 'company', 'street', 'postalCode', 'city'];
@@ -86,6 +89,7 @@ function validateLetter(letter) {
   if (!letter || typeof letter.id !== 'string' || !ID.test(letter.id) || typeof letter.title !== 'string' ||
       typeof letter.date !== 'string' || (letter.date !== '' && !isDate(letter.date)) ||
       typeof letter.content !== 'string' || typeof letter.includeAddress !== 'boolean' ||
+      (letter.includeContact !== undefined && typeof letter.includeContact !== 'boolean') ||
       !validAddress || !Array.isArray(letter.signatures) ||
       letter.signatures.some(id => typeof id !== 'string' || !ID.test(id)) ||
       new Set(letter.signatures).size !== letter.signatures.length) {
@@ -177,8 +181,9 @@ function renderLetterContent(content, customValues) {
   return renderTemplate(html, customValues);
 }
 
-function letterHtml(letter, css, images, template = null, customPlaceholders = []) {
-  const fields = normalizeLetter(letter).address;
+function letterHtml(letter, css, images, template = null, customPlaceholders = [], clubSettings = {}) {
+  letter = normalizeLetter(letter);
+  const fields = letter.address;
   const addressLines = [fields.company, fields.name, fields.street, [fields.postalCode.trim(), fields.city.trim()].filter(Boolean).join(' ')]
     .filter(line => line.trim());
   const address = letter.includeAddress && addressLines.length
@@ -193,12 +198,16 @@ function letterHtml(letter, css, images, template = null, customPlaceholders = [
     address,
     content: renderLetterContent(letter.content, customValues),
     signatures,
+    date_long: escapeHtml(formatLongDate(letter.date)),
+    ...clubBlocks(clubDetails(clubSettings)),
     ...customValues
   };
+  if (!address) values.sender_line = '';
+  if (letter.includeContact !== true) values.contact = '';
   const body = template === null
     ? `<main class="letter">${address}<p class="letter-date">${values.date}</p><h1>${values.title}</h1><div class="letter-content">${values.content}</div>${signatures}</main>`
     : renderTemplate(template, values);
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>@page { size: A4; margin: 20mm; @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 9pt "Source Sans Pro", "Source Sans 3", Arial, sans-serif; } } .letter-signatures { display: flex; flex-wrap: wrap; gap: 12mm; margin-top: 12mm; } .letter-signature { margin: 0; break-inside: avoid; } .letter-signature img { display: block; max-width: 55mm; max-height: 25mm; object-fit: contain; } </style><style>${css.replace(/<\/style/gi, '<\\/style')}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><style>@page { size: A4; margin: 20mm; @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 9pt "Source Sans Pro", "Source Sans 3", Arial, sans-serif; } } .letter-signatures { display: flex; flex-wrap: wrap; gap: 12mm; margin-top: 12mm; } .letter-signature { margin: 0; break-inside: avoid; } .letter-signature img { display: block; max-width: 55mm; max-height: 25mm; object-fit: contain; } </style><style>${css.replace(/<\/style/gi, '<\\/style')}</style></head><body>${body}</body></html>`;
 }
 
 module.exports = {
