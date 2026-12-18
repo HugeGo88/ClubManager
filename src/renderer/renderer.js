@@ -45,6 +45,11 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 })[char]);
 const button = (action, text, extra = '') => `<button class="action ${extra}" data-action="${action}">${text}</button>`;
 
+function trashButton(action, label, attributes = '', extra = '') {
+  const name = escape(label);
+  return `<button type="button" class="action icon-button${extra ? ` ${extra}` : ''}" data-action="${action}" aria-label="${name}" title="${name}" ${attributes}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>`;
+}
+
 function blankMeeting() {
   return { id: crypto.randomUUID(), title: '', date: '', chair: '', recorder: '', attendance: [], points: [] };
 }
@@ -167,7 +172,7 @@ function invoicePaymentsSection(invoice) {
       <td>${escape(formatDate(payment.date))}</td>
       <td>${escape(invoiceAmounts.formatCents(payment.amountCents))}</td>
       <td>${locked ? '' : `<button type="button" class="action" data-action="edit-invoice-payment" data-payment-id="${escape(payment.id)}">Bearbeiten</button>
-        <button type="button" class="action" data-action="delete-invoice-payment" data-payment-id="${escape(payment.id)}">Löschen</button>`}</td>
+        ${trashButton('delete-invoice-payment', 'Zahlungseintrag löschen', `data-payment-id="${escape(payment.id)}"`)}`}</td>
     </tr>`).join('');
   const girocodeWarning = info.status === 'partial'
     ? `<p class="warning" data-invoice-girocode-warning>Der GiroCode im ausgestellten PDF enthält weiterhin den ursprünglichen Gesamtbetrag von ${escape(invoiceAmounts.formatCents(totalCents))}. Es wird kein QR-Code für den Restbetrag erzeugt und das PDF nicht neu erstellt.</p>`
@@ -201,7 +206,7 @@ function invoiceEditor(invoice) {
     <td><input data-invoice-item="${index}" data-invoice-item-field="unit" value="${escape(item.unit)}" ${disabled}></td>
     <td><input data-invoice-item="${index}" data-invoice-item-field="unitPriceEuro" inputmode="decimal" aria-label="Einzelpreis in Euro für Position ${index + 1}" value="${escape(invoiceState.priceInputs[index])}" ${disabled}></td>
     <td data-invoice-item-total="${index}" title="${escape(amount.error)}">${escape(amount.text)}</td>
-    ${issued ? '' : `<td><button type="button" class="action" data-action="remove-invoice-item" data-index="${index}" ${invoice.items.length === 1 ? 'disabled' : ''}>Entfernen</button></td>`}
+    ${issued ? '' : `<td>${trashButton('remove-invoice-item', 'Rechnungsposition entfernen', `data-index="${index}" ${invoice.items.length === 1 ? 'disabled' : ''}`)}</td>`}
   </tr>`;
   }).join('');
   const total = invoiceAmount(invoice.items);
@@ -725,7 +730,7 @@ function meetingEditor(meeting) {
   return `<div class="topline meeting-toolbar"><div><h1>Sitzung bearbeiten</h1><p class="status">${state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
     <div class="row meeting-actions">${state.hasProtocol ? button('open-protocol', 'Gespeichertes PDF öffnen') : ''}
       <label class="checkbox export-option"><input type="checkbox" data-include-earlier-tasks ${includeEarlierTasks ? 'checked' : ''}> Offene Aufgaben früherer Sitzungen einbeziehen</label>
-      ${button('export', 'PDF exportieren')}${button('save', 'Sitzung speichern', 'primary')}${state.revision !== null ? button('delete-meeting', 'Sitzung löschen', 'danger') : ''}</div></div>
+      ${button('export', 'PDF exportieren')}${button('save', 'Sitzung speichern', 'primary')}${state.revision !== null ? trashButton('delete-meeting', 'Sitzung löschen', '', 'danger') : ''}</div></div>
     ${state.hasProtocol ? '<p class="muted">Das gespeicherte PDF zeigt den Stand des letzten Exports. Änderungen an der Sitzung werden erst nach einem erneuten Export übernommen.</p>' : ''}
     <label class="checkbox"><input type="checkbox" data-meeting-read-only ${meeting.readOnly ? 'checked' : ''}> Protokoll schreibgeschützt</label>
     ${meeting.readOnly ? '<p class="muted">Das Protokoll ist schreibgeschützt. Aufgaben können weiterhin erledigt oder wieder geöffnet werden.</p>' : ''}
@@ -742,7 +747,7 @@ function meetingEditor(meeting) {
         <tbody>${meeting.attendance.map((person, i) => `<tr>
           <td><input data-person="${i}" data-field="name" value="${escape(person.name)}" placeholder="Name der Person" aria-label="Name"></td>
           <td><select data-person="${i}" data-field="status" aria-label="Status">${options(Object.entries(clubDeutsch.attendance), person.status)}</select></td>
-          <td><button type="button" class="action icon-button" data-action="remove-person" data-index="${i}" aria-label="Person entfernen" title="Person entfernen"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button></td>
+          <td>${trashButton('remove-person', 'Person entfernen', `data-index="${i}"`)}</td>
         </tr>`).join('')}</tbody></table>` : '<p>Keine Anwesenheit erfasst.</p>'}
       <div class="attendance-footer">${button('add-person', '+ Person hinzufügen')}</div></div>
     <div class="topline"><h2>TOPs</h2></div>
@@ -750,7 +755,7 @@ function meetingEditor(meeting) {
       <div class="card-header"><h3>TOP ${i + 1}</h3><div class="row">
         <button class="action" data-action="move-up" data-index="${i}" ${i === 0 ? 'disabled' : ''} aria-label="TOP nach oben verschieben">↑</button>
         <button class="action" data-action="move-down" data-index="${i}" ${i === meeting.points.length - 1 ? 'disabled' : ''} aria-label="TOP nach unten verschieben">↓</button>
-        <button class="action" data-action="remove-point" data-index="${i}">Löschen</button></div></div>
+        ${trashButton('remove-point', 'TOP löschen', `data-index="${i}"`)}</div></div>
       <div class="fields">
         <label>Überschrift<input data-point="${i}" data-field="headline" value="${escape(point.headline)}" placeholder="Überschrift"></label>
         <label>Typ<select data-point="${i}" data-field="type">${options(Object.entries(clubDeutsch.pointType), point.type)}</select></label>
@@ -766,7 +771,7 @@ function meetingEditor(meeting) {
         <label>Fällig am (optional)<input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}"></label>
         <label class="checkbox"><input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}> Erledigt</label>
         <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
-        <button class="action" data-action="remove-task" data-index="${i}" data-task="${j}" aria-label="Aufgabe entfernen">Entfernen</button>
+        ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
       </div>`).join('')}
       ${point.type !== 'decision' ? `<button class="action meeting-add-task" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}
     </section>`).join('') : '<p>Noch keine TOPs vorhanden.</p>'}
@@ -1043,7 +1048,7 @@ function letterPlaceholderRows() {
       <div class="row">
         <code data-letter-placeholder-token="${index}">${escape(token || '—')}</code>
         <button type="button" class="action" data-action="copy-letter-placeholder" data-token="${escape(token || '')}" ${token ? '' : 'disabled'}>Token kopieren</button>
-        <button type="button" class="action" data-action="remove-letter-placeholder" data-index="${index}" aria-label="Briefplatzhalter ${escape(key || 'ohne Schlüssel')} entfernen">Entfernen</button>
+        ${trashButton('remove-letter-placeholder', `Briefplatzhalter ${key || 'ohne Schlüssel'} entfernen`, `data-index="${index}"`)}
       </div>
     </div>`;
   }).join('');
@@ -1078,7 +1083,7 @@ function settingsView() {
           <button type="button" class="action" data-action="reload-letter-placeholders" ${state.folder ? '' : 'disabled'}>Platzhalter neu laden</button>
         </div>
         <h2>Unterschriften</h2><p>Importierte Unterschriften werden im Anpassungsordner dieses Datenordners gespeichert.</p>
-        ${letterState.signatures.map(item => `<div class="row"><span>${escape(item.name)} — <span class="path">${escape(item.path)}</span></span><button class="action" data-action="remove-signature" data-id="${escape(item.id)}" aria-label="Unterschrift ${escape(item.name)} entfernen">Entfernen</button></div>`).join('')}
+        ${letterState.signatures.map(item => `<div class="row"><span>${escape(item.name)} — <span class="path">${escape(item.path)}</span></span>${trashButton('remove-signature', `Unterschrift ${item.name} entfernen`, `data-id="${escape(item.id)}"`)}</div>`).join('')}
         <button class="action" data-action="choose-signature" ${state.folder ? '' : 'disabled'}>Unterschrift hinzufügen</button>` : ''}
       ${selected[0] === 'invoices' ? `<h2>Rechnungseinstellungen</h2>
         <label>Name des Ausstellers<input data-invoice-setting="issuerName" value="${escape(invoiceState.settings?.issuerName || '')}" ${state.folder ? '' : 'disabled'}></label>
@@ -1103,7 +1108,7 @@ function settingsView() {
         <p class="muted">HTTPS- und webcal-Adressen werden unterstützt. Bei webcal wird automatisch HTTPS verwendet. HTTP funktioniert nur mit diesem sichtbaren Warnhinweis. Die URL kann einschließlich eines Zugangstokens für alle Personen sichtbar sein, die Zugriff auf diesen Datenordner haben.</p>
         <div class="row">
           <button class="action primary" data-action="save-calendar-url" ${state.folder ? '' : 'disabled'}>URL speichern</button>
-          <button class="action" data-action="clear-calendar-url" ${state.folder && calendarState.config?.url ? '' : 'disabled'}>URL löschen</button>
+          ${trashButton('clear-calendar-url', 'Kalender-URL löschen', state.folder && calendarState.config?.url ? '' : 'disabled')}
         </div>` : ''}
     </section>` : `<section role="tabpanel" aria-labelledby="settings-tab-general">
       <div class="card"><h2>Datenordner</h2>
@@ -1123,7 +1128,7 @@ function settingsView() {
               </div>
               <div class="folder-actions">
                 ${!folder.available ? `<button class="action" data-action="relink-folder" data-path="${escape(folder.path)}" aria-label="Zielordner für ${escape(folder.name)} erneut verbinden">Erneut verlinken</button>` : ''}
-                <button class="action" data-action="unregister-folder" data-path="${escape(folder.path)}" aria-label="Registrierung für ${escape(folder.name)} entfernen">Registrierung entfernen</button>
+                ${trashButton('unregister-folder', `Registrierung für ${folder.name} entfernen`, `data-path="${escape(folder.path)}"`)}
               </div>
             </li>`).join('')}
           </ul>` : ''}

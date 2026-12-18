@@ -1715,6 +1715,17 @@ async function main() {
             const element = await waitFor(() => !document.body.inert && document.querySelector(selector));
             element.click();
           };
+          const checkTrashButton = (action, label, danger = false) => {
+            const button = document.querySelector('[data-action="' + action + '"]');
+            const icon = button?.querySelector('svg[aria-hidden="true"]');
+            const size = button?.getBoundingClientRect();
+            if (!icon || button.textContent.trim() || button.title !== label ||
+                button.getAttribute('aria-label') !== label || size.width !== 36 || size.height !== 36 ||
+                button.classList.contains('danger') !== danger) {
+              throw new Error('Expected a compact, labeled trash button for ' + action);
+            }
+            return icon.outerHTML;
+          };
           await click('[data-view="settings"]');
           await waitFor(() => document.querySelector('[data-folder-switcher]')?.value === ${JSON.stringify(data)});
           if (document.querySelector('[data-app-version]')?.textContent !== 'Version: ${app.getVersion()}') {
@@ -1860,6 +1871,11 @@ async function main() {
           }
           setInput('[data-point="0"][data-task="0"][data-field="description"]', 'Veranstaltungsort kontaktieren');
           setInput('[data-point="0"][data-task="0"][data-field="responsible"]', 'Alex Beispiel');
+          const trashIcon = checkTrashButton('remove-person', 'Person entfernen');
+          if (checkTrashButton('remove-task', 'Aufgabe entfernen') !== trashIcon ||
+              checkTrashButton('remove-point', 'TOP löschen') !== trashIcon) {
+            throw new Error('Meeting remove actions must share one trash icon');
+          }
           for (let index = 1; index <= 8; index++) {
             const task = await addTask(index, 1);
             if (task.scrolled <= 1 || task.rowTop < task.visibleTop - 1) {
@@ -1986,6 +2002,9 @@ async function main() {
           editor.focus({ preventScroll: true });
           editor.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
           await waitFor(() => document.querySelector('[role="status"]')?.textContent.includes('Sitzung gespeichert'));
+          if (checkTrashButton('delete-meeting', 'Sitzung löschen', true) !== trashIcon) {
+            throw new Error('Saved meeting deletion must show the shared trash icon in its danger style');
+          }
           if (document.querySelector('[data-field="chair"]').value !== 'Alex & Sam') throw new Error('Meeting chair must persist after saving');
           const savedScroll = document.querySelector('.content').scrollTop;
           const savedMeetingRow = () => document.querySelector('[data-list-results] [data-action="select"]');
@@ -3878,9 +3897,6 @@ async function main() {
           const savedButton = await waitFor(() => document.querySelector('[data-action="select"][data-id="${deletionTestMeeting.id}"]'));
           savedButton.click();
           await waitFor(() => !document.body.inert && document.querySelector('[data-action="delete-meeting"]'));
-          if (document.querySelector('[data-action="delete-meeting"]').textContent !== 'Sitzung löschen') {
-            throw new Error('Saved meeting editor must provide a delete button');
-          }
           const originalConfirm = window.confirm;
           let confirmation = '';
           try {

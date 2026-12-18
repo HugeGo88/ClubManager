@@ -11,6 +11,8 @@ Dieses Handbuch beschreibt die in dieser Version verfügbaren Funktionen. ClubMa
 
 Die Überschriften **Sitzungen** und **Rechnungen** öffnen ihre jeweilige Modulansicht und klappen die zugehörigen Unterpunkte ein oder aus.
 
+Schaltflächen zum Löschen und Entfernen zeigen einen Mülleimer. Wenn Sie den Mauszeiger über das Symbol halten, zeigt ein Tooltip, was gelöscht oder entfernt wird.
+
 ClubManager liest die Modulauswahl beim Öffnen oder Wechseln eines Datenordners, beim Aufrufen der Einstellungen und über **Modul-Einstellungen neu laden**. Änderungen auf anderen Computern werden nicht laufend übernommen. Erkennt die letzte Prüfung vor dem Ersetzen der Datei eine Änderung seit dem Laden, lehnt ClubManager das Speichern mit einem Konflikt ab. Laden Sie die Modul-Einstellungen neu, prüfen Sie die Auswahl und nehmen Sie Ihre Änderung erneut vor. Eine Änderung, die erst nach dieser Prüfung und vor dem Ersetzen der Datei geschrieben wird, ist nicht geschützt und kann überschrieben werden.
 
 Ein geöffneter Sitzungs- oder Briefentwurf bleibt beim Aufrufen der Einstellungen erhalten, sofern sein Modul sichtbar bleibt. Würde eine Änderung oder Aktualisierung das bearbeitete Modul ausblenden, können Sie den Entwurf speichern, verwerfen oder abbrechen. Ein Abbruch oder ein Fehler beim Speichern des Entwurfs lässt den Editor und die bisherige Auswahl unverändert. Beim Abbrechen einer Aktualisierung bleiben auch die neueren Einstellungen auf dem Datenträger unverändert.
@@ -27,7 +29,7 @@ Registrierte Datenordner werden in **Einstellungen → Allgemein** aufgelistet. 
 
 **Erneut verknüpfen:** Mit **Erneut verknüpfen** können Sie einen nicht verfügbaren Ordner mit einem neuen Speicherort verbinden. Dies ist nützlich, wenn der Ordner auf ein anderes Laufwerk verschoben wurde. Die Bezeichnung bleibt erhalten. Wählen Sie den neuen Speicherort aus, und ClubManager verbindet ihn wieder.
 
-**Registrierung entfernen:** Mit **Registrierung entfernen** nehmen Sie einen Ordner aus der ClubManager-Liste auf. Dieser Schritt löscht die Daten **nicht** – der Ordner und alle Dateien bleiben an ihrem Speicherort erhalten und können später manuell wieder hinzugefügt werden. Wenn Sie den aktiven Ordner entfernen, müssen Sie einen anderen Ordner auswählen.
+**Registrierung entfernen:** Mit dem Mülleimer neben einem Datenordner entfernen Sie dessen Registrierung aus der ClubManager-Liste. Dieser Schritt löscht die Daten **nicht** – der Ordner und alle Dateien bleiben an ihrem Speicherort erhalten und können später manuell wieder hinzugefügt werden. Wenn Sie den aktiven Ordner entfernen, müssen Sie einen anderen Ordner auswählen.
 
 ## Sitzungen
 
@@ -39,7 +41,7 @@ Details können in Markdown geschrieben und mit den Formatierungsschaltflächen 
 
 Speichern Sie die Sitzung mit **Sitzung speichern** oder Strg+S (auf macOS auch Cmd+S). Die Liste kann nach Titel oder Datum durchsucht werden. Vor einem Datenordnerwechsel können Sie ungespeicherte Änderungen speichern, verwerfen oder den Wechsel abbrechen. Wenn das Speichern fehlschlägt, bleiben Ordner und Änderungen erhalten.
 
-Mit **Sitzung löschen** entfernen Sie eine gespeicherte Sitzung und ihr exportiertes PDF dauerhaft aus dem Datenordner. Bestätigen Sie den Löschdialog. Ungespeicherte Änderungen müssen vorher verworfen werden; bei Änderungen am Datensatz seit dem Laden wird das Löschen abgelehnt.
+Mit dem Mülleimer **Sitzung löschen** entfernen Sie eine gespeicherte Sitzung und ihr exportiertes PDF dauerhaft aus dem Datenordner. Bestätigen Sie den Löschdialog. Ungespeicherte Änderungen müssen vorher verworfen werden; bei Änderungen am Datensatz seit dem Laden wird das Löschen abgelehnt.
 
 Mit **Protokoll schreibgeschützt** schützen Sie den Inhalt vor versehentlichen Änderungen. In der Sitzungsliste kennzeichnet ein Schlosssymbol neben dem Titel den gespeicherten Schreibschutz. Speichern Sie die Sitzung, um die Einstellung dauerhaft zu übernehmen. Zum Aufheben des Schreibschutzes entfernen Sie das Häkchen und bestätigen den Dialog. Aufgaben können auch bei aktiviertem Schreibschutz in der Sitzung oder in der Aufgabenübersicht erledigt und wieder geöffnet werden. Änderungen in der Sitzung müssen gespeichert werden. Der Schreibschutz ist kein Zugriffsschutz für die Dateien.
 

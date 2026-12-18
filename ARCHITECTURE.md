@@ -418,6 +418,9 @@ remain separate operational steps.
   an explicit `render()` cycle. Electron starts Chromium with the `de-DE`
   locale so native date controls display German dates and start weeks on Monday.
   The renderer escapes user content inserted into HTML.
+  Delete and remove buttons share a compact trash icon with action-specific
+  tooltips and accessible names; their existing warning colors and text-based
+  confirmations are preserved.
   Async button actions make the body inert, handle failures as visible notices
   and then re-render. Navigation checks for unsaved meeting and letter edits;
   moving between an editor and Settings retains the editor.
