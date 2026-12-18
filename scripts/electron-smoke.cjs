@@ -1763,6 +1763,13 @@ async function main() {
           if (pointSections.length !== 2 || !(pointSections[1].compareDocumentPosition(lastAddButton) & Node.DOCUMENT_POSITION_FOLLOWING)) {
             throw new Error('TOP button should follow all added points');
           }
+          const emptyPointToggle = pointSections[0].querySelector('[data-action="toggle-meeting-point"]');
+          if (emptyPointToggle.getAttribute('aria-expanded') !== 'true') throw new Error('New TOPs must start expanded');
+          emptyPointToggle.click();
+          if (!emptyPointToggle.textContent.includes('TOP 1: Ohne Überschrift')) {
+            throw new Error('A collapsed untitled TOP must show a placeholder');
+          }
+          emptyPointToggle.click();
           const setInput = (selector, value) => {
             const element = document.querySelector(selector);
             element.value = value;
@@ -2041,6 +2048,18 @@ async function main() {
               !savedMeetingRow().getAttribute('aria-label')?.endsWith(', Protokoll schreibgeschützt')) {
             throw new Error('Saved read-only meetings need a labeled lock icon');
           }
+          const pointToggle = index => document.querySelector('[data-action="toggle-meeting-point"][data-index="' + index + '"]');
+          const pointCard = index => pointToggle(index).closest('[data-meeting-point]');
+          const pointBody = index => document.getElementById(pointToggle(index).getAttribute('aria-controls'));
+          if (pointToggle(0).disabled || pointCard(0).querySelector('[data-meeting-point-grip]').draggable ||
+              !pointCard(0).querySelector('[data-action="move-down"]').disabled) {
+            throw new Error('Read-only TOPs may collapse but must not be sortable');
+          }
+          pointToggle(0).click();
+          if (!pointBody(0).hidden || pointToggle(0).getAttribute('aria-expanded') !== 'false' ||
+              !pointToggle(0).textContent.includes('TOP 1: Kommende Veranstaltung')) {
+            throw new Error('A collapsed TOP must retain its number and headline');
+          }
           const lockConfirm = window.confirm;
           window.confirm = () => true;
           const unlockToggle = document.querySelector('[data-meeting-read-only]');
@@ -2050,7 +2069,38 @@ async function main() {
           if (!savedMeetingRow().querySelector('.meeting-lock-icon')) throw new Error('Unsaved unlock changes must not affect the meeting list');
           await click('[data-action="save"]');
           await waitFor(() => !savedMeetingRow()?.querySelector('.meeting-lock-icon'));
+          if (!pointBody(0).hidden) throw new Error('Saving must preserve the collapsed TOP');
+          const dataTransfer = new DataTransfer();
+          const drag = (target, type, clientY) => target.dispatchEvent(new DragEvent(type, {
+            bubbles: true, cancelable: true, dataTransfer, clientY
+          }));
+          const grip = pointCard(0).querySelector('[data-meeting-point-grip]');
+          const destination = pointCard(1);
+          const y = destination.getBoundingClientRect().bottom - 1;
+          drag(grip, 'dragstart');
+          drag(destination, 'dragover', y);
+          if (destination.dataset.pointDrop !== 'after' || !pointBody(0).hidden ||
+              !document.querySelector('.status').textContent.includes('Gespeichert')) {
+            throw new Error('Dragging must mark the insertion without changing the draft');
+          }
+          drag(grip, 'dragend');
+          if (destination.hasAttribute('data-point-drop')) throw new Error('Canceling drag must clear the insertion marker');
+          drag(grip, 'dragstart');
+          drag(destination, 'dragover', y);
+          drag(destination, 'drop', y);
+          if (pointBody(0).hidden || !pointBody(1).hidden ||
+              !pointToggle(1).textContent.includes('TOP 2: Kommende Veranstaltung') ||
+              !document.querySelector('.status').textContent.includes('Ungespeicherte')) {
+            throw new Error('Dropping must reorder and renumber the TOPs without resetting their collapsed state');
+          }
+          await click('[data-action="move-up"][data-index="1"]');
+          await waitFor(() => pointBody(0).hidden);
           await click('[data-action="move-down"][data-index="0"]');
+          await waitFor(() => pointBody(1).hidden);
+          pointToggle(1).click();
+          if (pointBody(1).hidden || pointToggle(1).getAttribute('aria-expanded') !== 'true') {
+            throw new Error('A collapsed TOP must expand again after being reordered');
+          }
           const persistedChecks = [...document.querySelectorAll('[data-markdown-editor="1"] .markdown-task')].map(element => element.checked);
           const title = document.querySelector('[data-field="title"]');
           title.focus();

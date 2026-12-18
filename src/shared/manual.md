@@ -35,6 +35,10 @@ Registrierte Datenordner werden in **Einstellungen → Allgemein** aufgelistet. 
 
 Wählen Sie **Sitzungen → Neue Sitzung**, geben Sie Titel und Datum ein und erfassen Sie bei Bedarf Sitzungsleitung, Protokollführer/in und Teilnahme. Sitzungsleitung und Protokollführung können dieselbe Person sein. Datumsfelder zeigen das deutsche Format (TT.MM.JJJJ); die Kalenderwoche beginnt am Montag. Fügen Sie Tagesordnungspunkte (TOPs) hinzu und wählen Sie deren Typ: Information, Diskussion oder Entscheidung.
 
+Klicken Sie auf die TOP-Nummer oder Überschrift, um einen TOP ein- oder auszuklappen. Mit der Tastatur geht das mit Eingabe oder Leertaste. Eingeklappte TOPs zeigen weiterhin Nummer und Überschrift. Beim Öffnen einer Sitzung sind alle TOPs ausgeklappt; der Klappzustand wird nicht gespeichert.
+
+Mit den Pfeilen oder dem Ziehgriff in der Kopfzeile können Sie offene und eingeklappte TOPs umsortieren. Beim Ziehen zeigt eine Linie die Einfügestelle. Nach dem Ablegen werden die TOPs neu nummeriert. Speichern Sie die Sitzung, um die Reihenfolge zu übernehmen. Im Schreibschutz können Sie TOPs ein- und ausklappen, aber nicht verschieben.
+
 Details können in Markdown geschrieben und mit den Formatierungsschaltflächen bearbeitet werden. Aufgaben unter einem TOP haben eine Beschreibung, Verantwortliche und optional ein Fälligkeitsdatum. Bei Entscheidungen können Sie ein Abstimmungsergebnis und gegebenenfalls Stimmenzahlen erfassen. Neue Aufgaben können nur bei Informations- und Diskussionsthemen hinzugefügt werden.
 
 Die Aufgabenbeschreibung nutzt die volle Breite, beginnt mit drei Zeilen und wächst bei Bedarf mit. Darunter stehen Verantwortliche, Fälligkeit, Status und Mülleimer nebeneinander; bei wenig Platz stehen sie untereinander. Mit Enter eingegebene Zeilenumbrüche bleiben beim Speichern erhalten und erscheinen auch in **Offene Aufgaben** und im Protokoll-PDF.

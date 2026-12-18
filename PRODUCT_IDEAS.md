@@ -83,6 +83,8 @@ items are still open, partially implemented, or ongoing design goals.
 
 - [x] List different meeting points.
 - [x] Allow meeting points to be added, deleted, and reordered.
+  TOPs can be collapsed individually and reordered with a drag handle or the
+  arrow buttons in the meeting editor.
 - [x] Give each meeting point a headline followed by details and a type: discussion,
   decision, or info.
 - [x] Allow descriptions to be written in a Markdown editor.

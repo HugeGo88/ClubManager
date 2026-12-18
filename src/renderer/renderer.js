@@ -39,6 +39,8 @@ let markdownEditors = [];
 let taskDateRefresh;
 let displayedTaskDate;
 let previewResize = null;
+const collapsedMeetingPoints = new WeakSet();
+let meetingPointDrag = null;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -751,11 +753,22 @@ function meetingEditor(meeting) {
         </tr>`).join('')}</tbody></table>` : '<p>Keine Anwesenheit erfasst.</p>'}
       <div class="attendance-footer">${button('add-person', '+ Person hinzufügen')}</div></div>
     <div class="topline"><h2>TOPs</h2></div>
-    ${meeting.points.length ? meeting.points.map((point, i) => `<section class="card">
-      <div class="card-header"><h3>TOP ${i + 1}</h3><div class="row">
+    ${meeting.points.length ? `<div data-meeting-points>${meeting.points.map((point, i) => {
+      const collapsed = collapsedMeetingPoints.has(point);
+      return `<section class="card meeting-point" data-meeting-point="${i}">
+      <div class="card-header meeting-point-header">
+        <h3><button type="button" data-action="toggle-meeting-point" data-index="${i}" aria-expanded="${!collapsed}" aria-controls="meeting-point-content-${i}">
+          <span class="meeting-point-chevron" aria-hidden="true"></span>
+          <span>TOP ${i + 1}: <span data-meeting-point-headline>${escape(point.headline.trim() || 'Ohne Überschrift')}</span></span>
+        </button></h3>
+        <div class="row">
+        <span class="meeting-point-grip" data-meeting-point-grip draggable="${!meeting.readOnly && meeting.points.length > 1}" aria-hidden="true" title="TOP zum Verschieben ziehen">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>
+        </span>
         <button class="action" data-action="move-up" data-index="${i}" ${i === 0 ? 'disabled' : ''} aria-label="TOP nach oben verschieben">↑</button>
         <button class="action" data-action="move-down" data-index="${i}" ${i === meeting.points.length - 1 ? 'disabled' : ''} aria-label="TOP nach unten verschieben">↓</button>
         ${trashButton('remove-point', 'TOP löschen', `data-index="${i}"`)}</div></div>
+      <div id="meeting-point-content-${i}" ${collapsed ? 'hidden' : ''}>
       <div class="fields">
         <label>Überschrift<input data-point="${i}" data-field="headline" value="${escape(point.headline)}" placeholder="Überschrift"></label>
         <label>Typ<select data-point="${i}" data-field="type">${options(Object.entries(clubDeutsch.pointType), point.type)}</select></label>
@@ -779,9 +792,73 @@ ${escape(task.description)}</textarea></label>
         </div>
       </div>`).join('')}
       ${point.type !== 'decision' ? `<button class="action meeting-add-task" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}
-    </section>`).join('') : '<p>Noch keine TOPs vorhanden.</p>'}
+      </div>
+    </section>`;
+    }).join('')}</div>` : '<p>Noch keine TOPs vorhanden.</p>'}
     ${button('add-point', '+ TOP hinzufügen')}</div>`;
 }
+
+function moveMeetingPoint(from, to) {
+  const meeting = state.meeting;
+  if (!meeting || meeting.readOnly || from === to || !meeting.points[from] || !meeting.points[to]) return false;
+  const [point] = meeting.points.splice(from, 1);
+  meeting.points.splice(to, 0, point);
+  state.dirty = true;
+  return true;
+}
+
+function clearMeetingPointDrag() {
+  meetingPointDrag?.marker?.removeAttribute('data-point-drop');
+  meetingPointDrag = null;
+}
+
+function meetingPointDropSlot(list, y) {
+  return [...list.children].findIndex(card => {
+    const rect = card.getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
+  });
+}
+
+app.addEventListener('dragstart', event => {
+  const grip = event.target.closest('[data-meeting-point-grip][draggable="true"]');
+  if (!grip || !event.dataTransfer || state.meeting?.readOnly || document.body.inert) return;
+  clearMeetingPointDrag();
+  meetingPointDrag = { source: grip.closest('[data-meeting-point]'), marker: null };
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', '');
+});
+
+app.addEventListener('dragover', event => {
+  const list = event.target.closest('[data-meeting-points]');
+  const drag = meetingPointDrag;
+  if (!list || drag?.source.parentElement !== list || !event.dataTransfer || state.meeting?.readOnly || document.body.inert) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  const slot = meetingPointDropSlot(list, event.clientY);
+  const marker = slot === -1 ? list.lastElementChild : list.children[slot];
+  if (drag.marker !== marker) drag.marker?.removeAttribute('data-point-drop');
+  drag.marker = marker;
+  drag.marker.dataset.pointDrop = slot === -1 ? 'after' : 'before';
+});
+
+app.addEventListener('dragleave', event => {
+  const list = event.target.closest('[data-meeting-points]');
+  if (list && !list.contains(event.relatedTarget)) meetingPointDrag?.marker?.removeAttribute('data-point-drop');
+});
+
+app.addEventListener('drop', event => {
+  const list = event.target.closest('[data-meeting-points]');
+  const drag = meetingPointDrag;
+  clearMeetingPointDrag();
+  if (!list || drag?.source.parentElement !== list || document.body.inert) return;
+  event.preventDefault();
+  const from = Number(drag.source.dataset.meetingPoint);
+  const slot = meetingPointDropSlot(list, event.clientY);
+  const insertion = slot === -1 ? list.children.length : slot;
+  if (moveMeetingPoint(from, insertion > from ? insertion - 1 : insertion)) render();
+});
+
+document.addEventListener('dragend', clearMeetingPointDrag);
 
 function revealAddedMeetingTask(index) {
   const addButton = app.querySelector(`[data-action="add-task"][data-index="${index}"]`);
@@ -1158,6 +1235,7 @@ function settingsView() {
 }
 
 function render() {
+  clearMeetingPointDrag();
   document.querySelector('.activity').inert = false;
   const previousContent = app.querySelector('.content');
   const tableScroll = app.querySelector('.table-scroll')?.scrollLeft ?? 0;
@@ -1231,7 +1309,7 @@ function render() {
     </div></div>`;
   if (showPreview) resizeProtocolPreview(state.previewWidth);
   if (state.view === 'meetings' && state.meeting?.readOnly) {
-    app.querySelectorAll('[data-meeting-content] :is(input, textarea, select, button)')
+    app.querySelectorAll('[data-meeting-content] :is(input, textarea, select, button):not([data-action="toggle-meeting-point"])')
       .forEach(element => {
         if (!(element.dataset.field === 'done' && element.dataset.task !== undefined)) element.disabled = true;
       });
@@ -1979,12 +2057,8 @@ async function run(action, target) {
       if (window.confirm('Diesen TOP und seine Aufgaben löschen?')) { meeting.points.splice(i, 1); state.dirty = true; }
       break;
     case 'move-up':
-    case 'move-down': {
-      const destination = i + (action === 'move-up' ? -1 : 1);
-      [meeting.points[i], meeting.points[destination]] = [meeting.points[destination], meeting.points[i]];
-      state.dirty = true;
-      break;
-    }
+    case 'move-down':
+      return moveMeetingPoint(i, i + (action === 'move-up' ? -1 : 1));
     case 'add-task':
       if (meeting.points[i].type === 'decision') throw new Error('Für einen Entscheidungs-TOP können keine Aufgaben hinzugefügt werden.');
       meeting.points[i].tasks.push({ description: '', responsible: '', done: false }); state.dirty = true; break;
@@ -1996,6 +2070,15 @@ document.addEventListener('click', async event => {
   const target = event.target.closest('button');
   if (!target || target.disabled || target.closest('.folder-switch-dialog')) return;
   if (document.body.inert && target.matches('.list-item')) return;
+  if (target.dataset.action === 'toggle-meeting-point') {
+    if (document.body.inert) return;
+    const point = state.meeting.points[Number(target.dataset.index)];
+    const collapse = !collapsedMeetingPoints.delete(point);
+    if (collapse) collapsedMeetingPoints.add(point);
+    target.setAttribute('aria-expanded', String(!collapse));
+    document.getElementById(target.getAttribute('aria-controls')).hidden = collapse;
+    return;
+  }
   if (target.dataset.action === 'toggle-sidebar') {
     const hadFocus = document.activeElement === target;
     target.disabled = true;
@@ -2040,6 +2123,11 @@ document.addEventListener('click', async event => {
   render();
   if (addedTask) {
     revealAddedMeetingTask(target.dataset.index);
+  } else if (target.dataset.action === 'move-up' || target.dataset.action === 'move-down') {
+    const index = Number(target.dataset.index) + (target.dataset.action === 'move-up' ? -1 : 1);
+    const card = app.querySelector(`[data-meeting-point="${index}"]`);
+    (card.querySelector(`[data-action="${target.dataset.action}"]:enabled`) ||
+      card.querySelector('[data-action="toggle-meeting-point"]')).focus();
   } else if (target.dataset.action === 'sort-tasks') {
     document.querySelector(`[data-task-group="${target.closest('[data-task-group]')?.dataset.taskGroup}"] [data-action="sort-tasks"][data-sort="${target.dataset.sort}"]`)?.focus();
   } else if (target.dataset.action === 'toggle-decision-details' || target.dataset.action === 'toggle-task-details') {
@@ -2326,6 +2414,10 @@ app.addEventListener('input', event => {
       item.completedDate ? `Erledigt am: ${formatDate(item.completedDate)}` : '';
   } else {
     item[target.dataset.field] = target.type === 'checkbox' ? target.checked : target.value;
+    if (target.dataset.field === 'headline' && target.dataset.point !== undefined) {
+      target.closest('[data-meeting-point]').querySelector('[data-meeting-point-headline]').textContent =
+        item.headline.trim() || 'Ohne Überschrift';
+    }
   }
   state.dirty = true;
   const status = document.querySelector('.status');

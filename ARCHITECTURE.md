@@ -430,8 +430,12 @@ remain separate operational steps.
   moving between an editor and Settings retains the editor.
 - The meeting editor works on a clone of the selected saved record, tracks a
   revision and dirty flag, and requires a save before exporting. A generated PDF
-  is a snapshot, not automatically updated when the meeting changes. A saved
-  read-only flag disables editing protocol content in the UI; disabling it
+  is a snapshot, not automatically updated when the meeting changes. A
+  TOP's collapsed state is tracked by draft object identity only, independent of
+  its position and the saved data. The header remains interactive in read-only
+  mode; reordering is disabled. The drag handle shows an insertion marker,
+  and dropping uses the same draft reorder operation as the arrow buttons.
+  A saved read-only flag disables editing protocol content in the UI; disabling it
   requires confirmation. Task completion and reopening remain available in the
   editor and task overview. This is an accidental-edit guard, not file access
   control; toggles and editor task changes follow the normal save workflow.
