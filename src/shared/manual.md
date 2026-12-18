@@ -11,6 +11,8 @@ Dieses Handbuch beschreibt die in dieser Version verfügbaren Funktionen. ClubMa
 
 Die Überschriften **Sitzungen** und **Rechnungen** öffnen ihre jeweilige Modulansicht und klappen die zugehörigen Unterpunkte ein oder aus.
 
+Einzeilige Felder, Auswahllisten und Schaltflächen sind in der ganzen App gleich hoch; nebeneinanderliegende Felder schließen unten bündig ab, auch wenn eine Beschriftung umbricht. In gemeinsamen Formularzeilen sind auch Kontrollkästchen so hoch wie ein Feld. Bei wenig Platz wechseln die Bedienelemente in die nächste Zeile. Vergrößerte Kontrollkästchen haben ihre Beschriftung darüber; in Tabellen und alleinstehend bleiben sie klein.
+
 Schaltflächen zum Löschen und Entfernen zeigen einen Mülleimer. Wenn Sie den Mauszeiger über das Symbol halten, zeigt ein Tooltip, was gelöscht oder entfernt wird.
 
 ClubManager liest die Modulauswahl beim Öffnen oder Wechseln eines Datenordners, beim Aufrufen der Einstellungen und über **Modul-Einstellungen neu laden**. Änderungen auf anderen Computern werden nicht laufend übernommen. Erkennt die letzte Prüfung vor dem Ersetzen der Datei eine Änderung seit dem Laden, lehnt ClubManager das Speichern mit einem Konflikt ab. Laden Sie die Modul-Einstellungen neu, prüfen Sie die Auswahl und nehmen Sie Ihre Änderung erneut vor. Eine Änderung, die erst nach dieser Prüfung und vor dem Ersetzen der Datei geschrieben wird, ist nicht geschützt und kann überschrieben werden.

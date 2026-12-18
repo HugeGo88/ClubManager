@@ -1758,6 +1758,16 @@ async function main() {
           };
           await click('[data-view="settings"]');
           await waitFor(() => document.querySelector('[data-folder-switcher]')?.value === ${JSON.stringify(data)});
+          const checkControlAlignment = selectors => {
+            const controls = selectors.map(selector => document.querySelector(selector).getBoundingClientRect());
+            if (controls.some(rect => Math.abs(rect.height - controls[0].height) > 1 ||
+                Math.abs(rect.bottom - controls[0].bottom) > 1)) {
+              throw new Error('Single-line fields and actions must align: ' + selectors.join(', '));
+            }
+            return controls[0];
+          };
+          checkControlAlignment(['[data-folder-switcher]', '.app-header [data-action="choose-folder"]']);
+          checkControlAlignment(['[data-folder-name]', '[data-action="rename-folder"]']);
           if (document.querySelector('[data-app-version]')?.textContent !== 'Version: ${app.getVersion()}') {
             throw new Error('Settings must display the running app version with a data folder');
           }
@@ -1909,12 +1919,24 @@ async function main() {
           const descriptionSelector = '[data-point="0"][data-task="0"][data-field="description"]';
           const descriptionField = document.querySelector(descriptionSelector);
           const taskRow = descriptionField.closest('.meeting-task-row');
-          const metadata = [...taskRow.querySelector('.meeting-task-fields').children];
+          const metadata = [...taskRow.querySelectorAll('.meeting-task-fields > :is(label, button)')];
           const emptyHeight = descriptionField.clientHeight;
           if (descriptionField.tagName !== 'TEXTAREA' || descriptionField.rows !== 3 ||
               Math.abs(descriptionField.getBoundingClientRect().width - taskRow.getBoundingClientRect().width) > 1 ||
               metadata.some((field, index) => index && field.getBoundingClientRect().left < metadata[index - 1].getBoundingClientRect().right)) {
             throw new Error('Task description must span the full row above aligned metadata columns');
+          }
+          const taskCheck = checkControlAlignment([
+            '[data-point="0"][data-task="0"][data-field="done"]',
+            '[data-point="0"][data-task="0"][data-field="responsible"]',
+            '[data-point="0"][data-task="0"][data-field="dueDate"]',
+            '[data-action="remove-task"][data-index="0"][data-task="0"]'
+          ]);
+          checkControlAlignment(['[data-action="move-up"][data-index="0"]', '[data-action="remove-point"][data-index="0"]']);
+          checkControlAlignment(['[data-point="0"][data-field="headline"]', '[data-point="0"][data-field="type"]']);
+          const standaloneCheck = document.querySelector('[data-meeting-read-only]').getBoundingClientRect();
+          if (taskCheck.width !== taskCheck.height || standaloneCheck.height >= taskCheck.height) {
+            throw new Error('Only mixed-row checkboxes should be as large as a text field');
           }
           setInput(descriptionSelector, Array(7).fill('Lange Aufgabe').join('\\n'));
           if (descriptionField.clientHeight <= emptyHeight || descriptionField.scrollHeight > descriptionField.clientHeight + 1) {
@@ -2184,7 +2206,7 @@ async function main() {
           if (Number(splitter.getAttribute('aria-valuenow')) <= previewWidth) {
             throw new Error('PDF preview splitter did not resize with the keyboard');
           }
-          const narrowFields = [...document.querySelector('.meeting-task-fields').children].map(field => field.getBoundingClientRect());
+          const narrowFields = [...document.querySelectorAll('.meeting-task-fields > :is(label, button)')].map(field => field.getBoundingClientRect());
           const narrowRow = document.querySelector('.meeting-task-row').getBoundingClientRect();
           if (narrowFields.some((rect, index) => rect.right > narrowRow.right + 1 ||
               (index > 0 && rect.top < narrowFields[index - 1].bottom))) {

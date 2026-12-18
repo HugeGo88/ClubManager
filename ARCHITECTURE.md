@@ -426,6 +426,12 @@ remain separate operational steps.
   an explicit `render()` cycle. Electron starts Chromium with the `de-DE`
   locale so native date controls display German dates and start weeks on Monday.
   The renderer escapes user content inserted into HTML.
+  A shared `--control-height` in `style.css` gives single-line inputs, selects
+  and buttons in `.row`/`.form-row` toolbars the same height. Field grids and
+  mixed `.form-row` rows align controls at their bottom edge and wrap in
+  constrained space; `.form-check` checkboxes in mixed rows are field-height
+  squares with labels above. Standalone and table checkboxes keep their native
+  dimensions.
   Delete and remove buttons share a compact trash icon with action-specific
   tooltips and accessible names; their existing warning colors and text-based
   confirmations are preserved.

@@ -220,7 +220,7 @@ function invoiceEditor(invoice) {
     ).join('')}</select></label>${button('redesign-invoice', 'Layout neu gestalten')}${button('preview-issued-invoice', 'PDF-Vorschau')}${button('download-invoice-pdf', 'PDF herunterladen')}`
     : `${button('preview-invoice', 'HTML-Vorschau')}<button class="action" data-action="save-invoice">Rechnung speichern</button><button class="action primary" data-action="issue-invoice" ${state.dirty || !invoiceState.revision ? 'disabled' : ''}>Rechnung ausstellen</button>`;
   return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
-    <div class="row">${toolbar}</div></div>
+    <div class="${issued ? 'form-row invoice-issued-actions' : 'row'}">${toolbar}</div></div>
     ${issued ? '<p class="muted">Rechnungsnummer und Rechnungsdaten bleiben unverändert. Eine Neugestaltung speichert eine weitere PDF-Revision.</p>' : ''}
     <div class="card"><h2>Empfänger</h2><div class="fields">
       <label>Name<input data-invoice-field="recipient.name" value="${escape(invoice.recipient.name)}" ${disabled}></label>
@@ -734,8 +734,8 @@ function decisionFields(point, i) {
 
 function meetingEditor(meeting) {
   return `<div class="topline meeting-toolbar"><div><h1>Sitzung bearbeiten</h1><p class="status">${state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
-    <div class="row meeting-actions">${state.hasProtocol ? button('open-protocol', 'Gespeichertes PDF öffnen') : ''}
-      <label class="checkbox export-option"><input type="checkbox" data-include-earlier-tasks ${includeEarlierTasks ? 'checked' : ''}> Offene Aufgaben früherer Sitzungen einbeziehen</label>
+    <div class="form-row meeting-actions">${state.hasProtocol ? button('open-protocol', 'Gespeichertes PDF öffnen') : ''}
+      <label class="form-check export-option">Offene Aufgaben früherer Sitzungen einbeziehen<input type="checkbox" data-include-earlier-tasks ${includeEarlierTasks ? 'checked' : ''}></label>
       ${button('export', 'PDF exportieren')}${button('save', 'Sitzung speichern', 'primary')}${state.revision !== null ? trashButton('delete-meeting', 'Sitzung löschen', '', 'danger') : ''}</div></div>
     ${state.hasProtocol ? '<p class="muted">Das gespeicherte PDF zeigt den Stand des letzten Exports. Änderungen an der Sitzung werden erst nach einem erneuten Export übernommen.</p>' : ''}
     <label class="checkbox"><input type="checkbox" data-meeting-read-only ${meeting.readOnly ? 'checked' : ''}> Protokoll schreibgeschützt</label>
@@ -785,13 +785,11 @@ function meetingEditor(meeting) {
       ${point.tasks.map((task, j) => `<div class="meeting-task-row">
         <label class="meeting-task-description">Aufgabe<textarea data-point="${i}" data-task="${j}" data-field="description" rows="3" placeholder="Aufgabe">
 ${escape(task.description)}</textarea></label>
-        <div class="meeting-task-fields">
+        <div class="form-row meeting-task-fields">
           <label>Verantwortliche Personen<input data-point="${i}" data-task="${j}" data-field="responsible" value="${escape(task.responsible)}" placeholder="Namen"></label>
           <label>Fällig am (optional)<input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}"></label>
-          <div class="meeting-task-status">
-            <label class="checkbox"><input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}> Erledigt</label>
-            <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
-          </div>
+          <label class="form-check">Erledigt<input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}></label>
+          <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
           ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
         </div>
       </div>`).join('')}
@@ -940,10 +938,10 @@ function taskResults() {
 function tasksView() {
   return `<div class="topline"><div><h1>Offene Aufgaben</h1><p>Aufgaben aus gespeicherten Sitzungen; erledigte Aufgaben können eingeblendet werden.</p></div>${button('refresh-tasks', 'Aufgaben neu laden')}</div>
     <div class="card">
-      <div class="task-filters">
+      <div class="form-row task-filters">
         <label>Aufgaben suchen<input type="search" data-task-filter="search" value="${escape(taskView.search)}" placeholder="Aufgabe, Sitzung, TOP oder Datum"></label>
         <label>Verantwortliche filtern<input type="search" data-task-filter="responsible" value="${escape(taskView.responsible)}" placeholder="Name"></label>
-        <label class="checkbox task-show-completed"><input type="checkbox" data-show-completed ${taskView.showCompleted ? 'checked' : ''}> Erledigte Aufgaben anzeigen</label>
+        <label class="form-check">Erledigte Aufgaben anzeigen<input type="checkbox" data-show-completed ${taskView.showCompleted ? 'checked' : ''}></label>
         ${button('clear-task-filters', 'Filter zurücksetzen')}
       </div>
       <div id="task-results">${taskResults()}</div>
@@ -982,7 +980,7 @@ function decisionResults() {
 function decisionsView() {
   return `<div class="topline"><div><h1>Entscheidungen</h1><p>Entscheidungen aus gespeicherten Sitzungen.</p></div>${button('refresh-decisions', 'Entscheidungen neu laden')}</div>
     <div class="card">
-      <div class="task-filters"><label>Entscheidungen suchen<input type="search" data-decision-search value="${escape(decisionView.search)}" placeholder="TOP, Ergebnis, Sitzung oder Datum"></label>
+      <div class="form-row task-filters"><label>Entscheidungen suchen<input type="search" data-decision-search value="${escape(decisionView.search)}" placeholder="TOP, Ergebnis, Sitzung oder Datum"></label>
         <label>Ergebnis filtern<select data-decision-result>${options([['', 'Alle Ergebnisse'], ['none', 'Kein Ergebnis ausgewählt'], ['all_accepted', 'Angenommen (alle)'], ['all_rejected', 'Abgelehnt (alle)'], ...Object.entries(clubDeutsch.voteResult)], decisionView.result)}</select></label></div>
       <div id="decision-results">${decisionResults()}</div>
     </div>`;
@@ -1025,7 +1023,7 @@ function topResults() {
 function topsView() {
   return `<div class="topline"><div><h1>Alle TOPs</h1><p>TOPs aus allen gespeicherten Protokollen.</p></div>${button('refresh-tops', 'TOPs neu laden')}</div>
     <div class="card">
-      <div class="task-filters">
+      <div class="form-row task-filters">
         <label>TOPs suchen<input type="search" data-top-filter="search" value="${escape(topView.search)}" placeholder="Überschrift, Details, Verantwortliche, Sitzung oder Datum"></label>
         <label>Typ filtern<select data-top-filter="type"><option value="">Alle Typen</option>${Object.entries(clubDeutsch.pointType).map(([type, label]) => `<option value="${escape(type)}" ${topView.type === type ? 'selected' : ''}>${escape(label)}</option>`).join('')}</select></label>
         <label>Protokoll filtern<select data-top-filter="meeting"><option value="">Alle Protokolle</option>${state.meetings.map(({ meeting }) => `<option value="${escape(meeting.id)}" ${topView.meeting === meeting.id ? 'selected' : ''}>${escape(meeting.title || 'Sitzung ohne Titel')}${meeting.date ? ` – ${escape(formatDate(meeting.date))}` : ''}</option>`).join('')}</select></label>
@@ -1128,10 +1126,10 @@ function letterPlaceholderRows() {
   if (!letterState.placeholders.length) return '<p>Es sind noch keine benutzerdefinierten Briefplatzhalter angelegt.</p>';
   return letterState.placeholders.map(({ key, value }, index) => {
     const token = validLetterPlaceholderKey(key) ? `{{${key}}}` : null;
-    return `<div class="letter-placeholder-row">
+    return `<div class="form-row letter-placeholder-row">
       <label>Schlüssel<input data-letter-placeholder-key="${index}" value="${escape(key)}" autocomplete="off"></label>
       <label>Wert<input data-letter-placeholder-value="${index}" value="${escape(value)}"></label>
-      <div class="row">
+      <div class="form-row">
         <code data-letter-placeholder-token="${index}">${escape(token || '—')}</code>
         <button type="button" class="action" data-action="copy-letter-placeholder" data-token="${escape(token || '')}" ${token ? '' : 'disabled'}>Token kopieren</button>
         ${trashButton('remove-letter-placeholder', `Briefplatzhalter ${key || 'ohne Schlüssel'} entfernen`, `data-index="${index}"`)}
@@ -1211,10 +1209,10 @@ function settingsView() {
         <p>Die gemeinsame PDF-CSS-Datei gilt auch für Rechnungen. Eine ausgestellte Rechnung übernimmt Änderungen erst nach ausdrücklicher Neugestaltung; frühere PDF-Revisionen bleiben erhalten.</p>
         <h2>Online-Kalender</h2>
         <p>Eine ICS-Abonnementadresse wird mit diesem Datenordner gespeichert und gilt für alle Benutzer dieses Ordners.</p>
-        <label>ICS-URL<input type="url" data-calendar-url value="${escape(calendarState.config?.url || '')}" ${state.folder ? '' : 'disabled'} placeholder="https://.../calendar.ics"></label>
         ${calendarState.config?.url?.startsWith('http://') ? '<p role="alert" class="notice error">Sicherheitshinweis: Diese Kalenderadresse verwendet unverschlüsseltes HTTP. Die Verbindung kann ausgelesen oder verändert werden.</p>' : ''}
         <p class="muted">HTTPS- und webcal-Adressen werden unterstützt. Bei webcal wird automatisch HTTPS verwendet. HTTP funktioniert nur mit diesem sichtbaren Warnhinweis. Die URL kann einschließlich eines Zugangstokens für alle Personen sichtbar sein, die Zugriff auf diesen Datenordner haben.</p>
-        <div class="row">
+        <div class="form-row">
+          <label>ICS-URL<input type="url" data-calendar-url value="${escape(calendarState.config?.url || '')}" ${state.folder ? '' : 'disabled'} placeholder="https://.../calendar.ics"></label>
           <button class="action primary" data-action="save-calendar-url" ${state.folder ? '' : 'disabled'}>URL speichern</button>
           ${trashButton('clear-calendar-url', 'Kalender-URL löschen', state.folder && calendarState.config?.url ? '' : 'disabled')}
         </div>` : ''}
@@ -1223,8 +1221,8 @@ function settingsView() {
         <p>Wählen Sie, wo ClubManager seine Daten speichert. Jedes Modul hat einen eigenen Unterordner.</p>
         <p class="path">${escape(state.folder || 'Kein Ordner ausgewählt')}</p>
         ${button('choose-folder', state.folder ? 'Ordner ändern' : 'Ordner auswählen', 'primary')}
-        ${activeFolder ? `<label>Bezeichnung dieses Datenordners<input data-folder-name value="${escape(activeFolder.name)}" ${activeFolder.available ? '' : 'disabled'}></label>
-          <button type="button" class="action" data-action="rename-folder" ${activeFolder.available ? '' : 'disabled'}>Bezeichnung speichern</button>` : ''}
+        ${activeFolder ? `<div class="form-row folder-name-row"><label>Bezeichnung dieses Datenordners<input data-folder-name value="${escape(activeFolder.name)}" ${activeFolder.available ? '' : 'disabled'}></label>
+          <button type="button" class="action" data-action="rename-folder" ${activeFolder.available ? '' : 'disabled'}>Bezeichnung speichern</button></div>` : ''}
         <p>Beim Wechsel werden die Daten am neuen Speicherort geöffnet; vorhandene Daten werden nicht verschoben.</p>
         ${state.dataFolders.length ? `<h3>Registrierte Datenordner</h3>
           <ul class="folders-list">
@@ -1319,7 +1317,7 @@ function render() {
   const folderOptions = state.dataFolders.length
     ? state.dataFolders.map(item => `<option value="${escape(item.path)}" title="${escape(item.path)}" ${!item.available ? 'disabled' : ''} ${item.path === state.folder ? 'selected' : ''}>${escape(item.name)}${!item.available ? ' (nicht verfügbar)' : ''}</option>`).join('')
     : '<option value="" selected>Kein Datenordner</option>';
-  app.innerHTML = `<header class="app-header"><label>Datenordner<select data-folder-switcher aria-label="Datenordner wechseln" ${state.dataFolders.length ? '' : 'disabled'}>${folderOptions}</select></label>
+  app.innerHTML = `<header class="app-header form-row"><label>Datenordner<select data-folder-switcher aria-label="Datenordner wechseln" ${state.dataFolders.length ? '' : 'disabled'}>${folderOptions}</select></label>
     ${button('choose-folder', 'Datenordner hinzufügen', 'primary')}</header>
     <div class="layout">${state.view === 'meetings' && state.folder ? meetingList() : state.view === 'letters' && state.folder ? letterList() : state.view === 'invoices' && state.folder ? invoiceList() : ''}
     <div class="meeting-stage ${showPreview ? 'preview-open' : ''}" ${showPreview ? `style="--preview-width: ${state.previewWidth}px"` : ''}>
