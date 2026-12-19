@@ -401,9 +401,13 @@ PDF also contains the title and date, page header/footer and page numbers.
 ## Distribution and updates
 
 [package.json](package.json) defines the Electron entry point, dependencies,
-build scripts and electron-builder targets. The
-[build/icon.png](build/icon.png) source and packaged macOS ICNS icon are used for
-application and window branding across platforms.
+build scripts and electron-builder targets. The app icon combines the filled
+Protocol, Members, Invoices and Letters sidebar glyphs in a 2×2 grid, using
+their module colors on a dark rounded rectangle. Keep the
+[runtime PNG](src/renderer/assets/app-icon.png) for the sidebar, splash screen,
+native windows and macOS Dock in sync with the
+[packaging PNG](build/icon.png) for Windows and Linux and the
+[macOS packaging ICNS](build/icon.icns).
 [release workflow](.github/workflows/release.yml) runs manually or when a push
 to `main` changes the package version. It checks matching lockfile versions and
 a nonempty changelog entry before generating app assets and building macOS ARM64 DMG/ZIP
