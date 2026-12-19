@@ -2121,6 +2121,28 @@ async function main() {
               !pointToggle(0).textContent.includes('TOP 1: Kommende Veranstaltung')) {
             throw new Error('A collapsed TOP must retain its number and headline');
           }
+          const contentsToggle = () => document.querySelector('[data-action="toggle-meeting-contents"]');
+          const contents = () => document.getElementById(contentsToggle().getAttribute('aria-controls'));
+          const contentsEntry = index => contents().querySelector('[data-index="' + index + '"]');
+          if (!contents().hidden || contentsToggle().getAttribute('aria-expanded') !== 'false') {
+            throw new Error('Meeting contents must start collapsed');
+          }
+          contentsToggle().click();
+          if (contents().hidden || !contentsEntry(0).textContent.includes('TOP 1: Kommende Veranstaltung')) {
+            throw new Error('The chevron must reveal numbered TOPs beneath the meeting');
+          }
+          pointToggle(1).click();
+          const readOnlyEditor = pointCard(0);
+          contentsEntry(0).click();
+          const heading = pointToggle(0).getBoundingClientRect();
+          if (pointBody(0).hidden || !pointBody(1).hidden || pointCard(0) !== readOnlyEditor ||
+              document.activeElement !== pointToggle(0) ||
+              heading.top < document.querySelector('.meeting-toolbar').getBoundingClientRect().bottom ||
+              heading.bottom > document.querySelector('.content').getBoundingClientRect().bottom) {
+            throw new Error('Jumping in a read-only meeting must expand, reveal and focus only the selected TOP');
+          }
+          pointToggle(0).click();
+          pointToggle(1).click();
           const lockConfirm = window.confirm;
           window.confirm = () => true;
           const unlockToggle = document.querySelector('[data-meeting-read-only]');
@@ -2154,6 +2176,26 @@ async function main() {
               !document.querySelector('.status').textContent.includes('Ungespeicherte')) {
             throw new Error('Dropping must reorder and renumber the TOPs without resetting their collapsed state');
           }
+          if (contents().hidden || !contentsEntry(1).textContent.includes('TOP 2: Kommende Veranstaltung')) {
+            throw new Error('The contents must immediately follow unsaved agenda order');
+          }
+          const headline = document.querySelector('[data-point="0"][data-field="headline"]');
+          const originalHeadline = headline.value;
+          setInput('[data-point="0"][data-field="headline"]', '   ');
+          if (contentsEntry(0).textContent.trim() !== 'TOP 1: Ohne Überschrift') {
+            throw new Error('The contents must immediately reflect unsaved headlines');
+          }
+          setInput('[data-point="0"][data-field="headline"]', originalHeadline);
+          const agendaSize = contents().children.length;
+          await click('[data-action="add-point"]');
+          if (contents().children.length !== agendaSize + 1 || !contentsEntry(agendaSize).textContent.includes('Ohne Überschrift')) {
+            throw new Error('A new unsaved TOP must immediately appear in the contents');
+          }
+          const removeConfirm = window.confirm;
+          window.confirm = () => true;
+          await click('[data-action="remove-point"][data-index="' + agendaSize + '"]');
+          window.confirm = removeConfirm;
+          if (contents().children.length !== agendaSize) throw new Error('A removed unsaved TOP must disappear from the contents');
           await click('[data-action="move-up"][data-index="1"]');
           await waitFor(() => pointBody(0).hidden);
           await click('[data-action="move-down"][data-index="0"]');
@@ -2353,8 +2395,36 @@ async function main() {
               document.querySelector('[data-action="select"][data-id="${saved.meeting.id}"]')) throw new Error('Meeting search must filter multiple records');
           search.value = '';
           search.dispatchEvent(new Event('input', { bubbles: true }));
+          const savedContents = document.querySelector('[data-action="toggle-meeting-contents"][data-id="${saved.meeting.id}"]');
+          const otherContents = document.querySelector('[data-action="toggle-meeting-contents"][data-id="${undatedId}"]');
+          if (savedContents.getAttribute('aria-expanded') !== 'true') throw new Error('Search and navigation must preserve expanded contents');
+          otherContents.click();
+          if (otherContents.getAttribute('aria-expanded') !== 'true' || savedContents.getAttribute('aria-expanded') !== 'true') {
+            throw new Error('Different meetings must have independent contents');
+          }
+          document.querySelector('[data-action="jump-to-meeting-point"][data-id="${saved.meeting.id}"][data-index="1"]').click();
+          await waitFor(() => document.activeElement?.matches('[data-action="toggle-meeting-point"][data-index="1"]'));
+          if (!document.querySelector('[data-action="select"][data-id="${saved.meeting.id}"]').classList.contains('selected')) {
+            throw new Error('A contents entry must open its meeting before focusing the TOP');
+          }
+          const title = document.querySelector('[data-field="title"]');
+          const originalTitle = title.value;
+          title.value = 'Ungespeicherte Sitzung';
+          title.dispatchEvent(new Event('input', { bubbles: true }));
+          const confirmDiscard = window.confirm;
+          let prompts = 0;
+          window.confirm = () => { prompts++; return false; };
+          document.querySelector('[data-action="jump-to-meeting-point"][data-id="${undatedId}"]').click();
+          await waitFor(() => !document.body.inert);
+          window.confirm = confirmDiscard;
+          if (prompts !== 1 || !title.isConnected || title.value !== 'Ungespeicherte Sitzung') {
+            throw new Error('Canceling a jump to another meeting must retain unsaved edits');
+          }
+          window.confirm = () => true;
           document.querySelector('[data-action="select"][data-id="${saved.meeting.id}"]').click();
-          await waitFor(() => document.querySelector('[data-include-earlier-tasks]'));
+          await waitFor(() => !title.isConnected && !document.body.inert &&
+            document.querySelector('[data-field="title"]')?.value === originalTitle);
+          window.confirm = confirmDiscard;
           const option = document.querySelector('[data-include-earlier-tasks]');
           if (option.checked) throw new Error('Earlier tasks must be unchecked by default');
           option.click();

@@ -82,6 +82,8 @@ items are still open, partially implemented, or ongoing design goals.
 ### Meetings
 
 - [x] List different meeting points.
+- [x] Show a collapsible table of contents beneath each saved meeting in the
+  meeting list, with direct navigation to its TOPs.
 - [x] Allow meeting points to be added, deleted, and reordered.
   TOPs can be collapsed individually and reordered with a drag handle or the
   arrow buttons in the meeting editor.

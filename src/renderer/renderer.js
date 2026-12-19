@@ -40,6 +40,7 @@ let taskDateRefresh;
 let displayedTaskDate;
 let previewResize = null;
 const collapsedMeetingPoints = new WeakSet();
+const expandedMeetingContents = new Set();
 let meetingPointDrag = null;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -74,6 +75,26 @@ function blankInvoice() {
   };
 }
 
+function meetingPointTitle(point) {
+  return point.headline.trim() || 'Ohne Überschrift';
+}
+
+function meetingListRow(record, points, index, selectButton) {
+  if (!points.length) return selectButton;
+  const id = escape(record.id);
+  const contentsId = `meeting-contents-${index}`;
+  const expanded = expandedMeetingContents.has(record.id);
+  const label = escape(`Inhaltsverzeichnis: ${record.title || 'Sitzung ohne Titel'}`);
+  return `<div>
+    <div class="meeting-list-row">${selectButton}
+      <button type="button" class="meeting-contents-toggle" data-action="toggle-meeting-contents" data-id="${id}" aria-label="${label}" title="${label}" aria-expanded="${expanded}" aria-controls="${contentsId}"><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+    </div>
+    <ul id="${contentsId}" class="meeting-contents" ${expanded ? '' : 'hidden'}>
+      ${points.map((point, i) => `<li><button type="button" data-action="jump-to-meeting-point" data-id="${id}" data-index="${i}">TOP ${i + 1}: <span>${escape(meetingPointTitle(point))}</span></button></li>`).join('')}
+    </ul>
+  </div>`;
+}
+
 function savedListResults(module) {
   const isMeeting = module === 'meetings';
   const records = isMeeting ? state.meetings.map(item => item.meeting) : letterState.letters.map(item => item.letter);
@@ -86,13 +107,15 @@ function savedListResults(module) {
       .join(' ').toLocaleLowerCase('de').includes(search));
   if (!records.length) return `<p>Noch keine ${plural} gespeichert.</p>`;
   if (!matches.length) return `<p>Keine ${plural} entsprechen der Suche.</p>`;
-  return matches.map(record => {
+  return matches.map((record, index) => {
     const title = record.title || `${singular} ohne Titel`;
     const date = record.date ? formatDate(record.date) : 'Kein Datum';
     const readOnly = isMeeting && record.readOnly === true;
     const status = 'Protokoll schreibgeschützt';
-    return `<button class="list-item ${selected?.id === record.id ? 'selected' : ''}" data-action="${isMeeting ? 'select' : 'select-letter'}" data-id="${escape(record.id)}"${readOnly ? ` aria-label="${escape(`${title}, ${date}, ${status}`)}"` : ''}>
+    const isSelected = selected?.id === record.id;
+    const selectButton = `<button class="list-item ${isSelected ? 'selected' : ''}" data-action="${isMeeting ? 'select' : 'select-letter'}" data-id="${escape(record.id)}"${readOnly ? ` aria-label="${escape(`${title}, ${date}, ${status}`)}"` : ''}>
       <strong>${escape(title)}${readOnly ? `<span class="material-icons meeting-lock-icon" aria-hidden="true" title="${status}">lock</span>` : ''}</strong><small>${escape(date)}</small></button>`;
+    return isMeeting ? meetingListRow(record, isSelected ? selected.points : record.points, index, selectButton) : selectButton;
   }).join('');
 }
 
@@ -627,6 +650,7 @@ async function refreshFolderModules({ onlyIfFolder = false, onReloadError = erro
 
 async function adoptActiveFolder(result) {
   if (state.folder !== result.folder) {
+    expandedMeetingContents.clear();
     invoiceState.settings = null;
     invoiceState.settingsRevision = null;
   }
@@ -764,7 +788,7 @@ function meetingEditor(meeting) {
       <div class="card-header meeting-point-header">
         <h3><button type="button" data-action="toggle-meeting-point" data-index="${i}" aria-expanded="${!collapsed}" aria-controls="meeting-point-content-${i}">
           <span class="meeting-point-chevron" aria-hidden="true"></span>
-          <span>TOP ${i + 1}: <span data-meeting-point-headline>${escape(point.headline.trim() || 'Ohne Überschrift')}</span></span>
+          <span>TOP ${i + 1}: <span data-meeting-point-headline>${escape(meetingPointTitle(point))}</span></span>
         </button></h3>
         <div class="row">
         <span class="meeting-point-grip" data-meeting-point-grip draggable="${!meeting.readOnly && meeting.points.length > 1}" aria-hidden="true" title="TOP zum Verschieben ziehen">
@@ -875,6 +899,26 @@ function revealAddedMeetingTask(index) {
   if (buttonBottom > viewport.bottom) content.scrollTop += buttonBottom - viewport.bottom;
   else if (topToReveal < visibleTop) content.scrollTop += topToReveal - visibleTop;
   addButton.focus({ preventScroll: true });
+}
+
+function setMeetingPointExpanded(heading, expanded) {
+  const point = state.meeting.points[Number(heading.dataset.index)];
+  if (expanded) collapsedMeetingPoints.delete(point);
+  else collapsedMeetingPoints.add(point);
+  heading.setAttribute('aria-expanded', String(expanded));
+  document.getElementById(heading.getAttribute('aria-controls')).hidden = !expanded;
+}
+
+function jumpToMeetingPoint(index) {
+  const heading = app.querySelector(`[data-action="toggle-meeting-point"][data-index="${index}"]`);
+  setMeetingPointExpanded(heading, true);
+  const content = heading.closest('.content');
+  const toolbar = content.querySelector('.meeting-toolbar');
+  const viewportTop = content.getBoundingClientRect().top;
+  content.scrollTop += heading.getBoundingClientRect().top - viewportTop;
+  const visibleTop = Math.max(viewportTop, toolbar.getBoundingClientRect().bottom);
+  content.scrollTop -= Math.max(0, visibleTop + 8 - heading.getBoundingClientRect().top);
+  heading.focus({ preventScroll: true });
 }
 
 function taskResults() {
@@ -1828,6 +1872,7 @@ async function run(action, target) {
       adoptFolderRegistry(result);
       if (isActive) {
         clearEditor();
+        expandedMeetingContents.clear();
         state.folder = null;
         adoptModuleSettings({ modules: {}, revision: null });
         state.meetings = [];
@@ -1991,14 +2036,20 @@ async function run(action, target) {
       setMessage('');
       break;
     case 'select':
+    case 'jump-to-meeting-point':
     case 'select-task-meeting':
     case 'select-decision-meeting':
     case 'select-top-meeting': {
       if (!confirmDiscard()) return false;
-      if (action !== 'select' || state.view !== 'meetings') closePdfPreview(state.preview);
+      const jumping = action === 'jump-to-meeting-point';
+      const previousRevision = jumping ? state.meetings.find(item => item.meeting.id === target.dataset.id)?.revision : null;
+      if (!jumping && (action !== 'select' || state.view !== 'meetings')) closePdfPreview(state.preview);
       await refresh();
       const selected = state.meetings.find(item => item.meeting.id === target.dataset.id);
       if (!selected) throw new Error('Die Sitzung ist auf dem Datenträger nicht mehr vorhanden.');
+      if (jumping && (selected.revision !== previousRevision || !selected.meeting.points[i])) {
+        throw new Error('Die Tagesordnung wurde geändert. Wählen Sie den TOP erneut aus.');
+      }
       state.hasProtocol = await selectPdfPreview(state.preview, window.club.hasProtocol,
         window.club.previewProtocol, selected.meeting.id);
       state.meeting = structuredClone(selected.meeting);
@@ -2069,6 +2120,7 @@ async function run(action, target) {
       if (!meeting || state.revision === null || !confirmDiscard()) return false;
       if (!window.confirm(`Sitzung "${meeting.title || 'Sitzung ohne Titel'}" und ihr gespeichertes PDF endgültig löschen?`)) break;
       await window.club.deleteMeeting(meeting.id, state.revision);
+      expandedMeetingContents.delete(meeting.id);
       clearEditor();
       await refresh();
       setMessage('Sitzung und gespeichertes PDF wurden gelöscht.');
@@ -2111,14 +2163,22 @@ async function run(action, target) {
 document.addEventListener('click', async event => {
   const target = event.target.closest('button');
   if (!target || target.disabled || target.closest('.folder-switch-dialog')) return;
-  if (document.body.inert && target.matches('.list-item')) return;
+  if (document.body.inert && target.closest('.list')) return;
   if (target.dataset.action === 'toggle-meeting-point') {
     if (document.body.inert) return;
-    const point = state.meeting.points[Number(target.dataset.index)];
-    const collapse = !collapsedMeetingPoints.delete(point);
-    if (collapse) collapsedMeetingPoints.add(point);
-    target.setAttribute('aria-expanded', String(!collapse));
-    document.getElementById(target.getAttribute('aria-controls')).hidden = collapse;
+    setMeetingPointExpanded(target, target.getAttribute('aria-expanded') === 'false');
+    return;
+  }
+  if (target.dataset.action === 'toggle-meeting-contents') {
+    const id = target.dataset.id;
+    const expanded = !expandedMeetingContents.delete(id);
+    if (expanded) expandedMeetingContents.add(id);
+    target.setAttribute('aria-expanded', String(expanded));
+    document.getElementById(target.getAttribute('aria-controls')).hidden = !expanded;
+    return;
+  }
+  if (target.dataset.action === 'jump-to-meeting-point' && state.meeting?.id === target.dataset.id) {
+    jumpToMeetingPoint(Number(target.dataset.index));
     return;
   }
   if (target.dataset.action === 'toggle-sidebar') {
@@ -2148,11 +2208,13 @@ document.addEventListener('click', async event => {
   if (target.classList.contains('module-nav-heading') && target.dataset.view === state.view) return;
   document.body.inert = true;
   let addedTask = false;
+  let jumpedToPoint = false;
   try {
     if (target.dataset.view) await changeView(target.dataset.view);
     if (target.dataset.action) {
       if ((await run(target.dataset.action, target)) === false) return;
       addedTask = target.dataset.action === 'add-task';
+      jumpedToPoint = target.dataset.action === 'jump-to-meeting-point';
     }
   } catch (error) {
     setMessage(error.message, true);
@@ -2160,7 +2222,9 @@ document.addEventListener('click', async event => {
     document.body.inert = false;
   }
   render();
-  if (addedTask) {
+  if (jumpedToPoint) {
+    jumpToMeetingPoint(Number(target.dataset.index));
+  } else if (addedTask) {
     revealAddedMeetingTask(target.dataset.index);
   } else if (target.dataset.action === 'move-up' || target.dataset.action === 'move-down') {
     const index = Number(target.dataset.index) + (target.dataset.action === 'move-up' ? -1 : 1);
@@ -2454,8 +2518,10 @@ app.addEventListener('input', event => {
   } else {
     item[target.dataset.field] = target.type === 'checkbox' ? target.checked : target.value;
     if (target.dataset.field === 'headline' && target.dataset.point !== undefined) {
-      target.closest('[data-meeting-point]').querySelector('[data-meeting-point-headline]').textContent =
-        item.headline.trim() || 'Ohne Überschrift';
+      const title = meetingPointTitle(item);
+      target.closest('[data-meeting-point]').querySelector('[data-meeting-point-headline]').textContent = title;
+      const contentsTitle = app.querySelector(`[data-action="jump-to-meeting-point"][data-id="${CSS.escape(state.meeting.id)}"][data-index="${target.dataset.point}"] span`);
+      if (contentsTitle) contentsTitle.textContent = title;
     }
   }
   state.dirty = true;

@@ -460,6 +460,12 @@ remain separate operational steps.
   its position and the saved data. The header remains interactive in read-only
   mode; reordering is disabled. The drag handle shows an insertion marker,
   and dropping uses the same draft reorder operation as the arrow buttons.
+  Each saved meeting with TOPs has an independently collapsible contents list
+  below its row. Expansion is session-only and resets on a data-folder change.
+  The selected row uses the live draft agenda; other rows use saved agendas.
+  A contents entry opens the meeting if needed, with normal discard protection,
+  and expands, scrolls to and focuses the target TOP without changing other TOPs.
+  The contents list does not affect PDF exports.
   A saved read-only flag disables editing protocol content in the UI; disabling it
   requires confirmation. Task completion and reopening remain available in the
   editor and task overview. This is an accidental-edit guard, not file access

@@ -43,6 +43,8 @@ Wählen Sie **Sitzungen → Neue Sitzung**, geben Sie Titel und Datum ein und er
 
 Klicken Sie auf die TOP-Nummer oder Überschrift, um einen TOP ein- oder auszuklappen. Mit der Tastatur geht das mit Eingabe oder Leertaste. Eingeklappte TOPs zeigen weiterhin Nummer und Überschrift. Beim Öffnen einer Sitzung sind alle TOPs ausgeklappt; der Klappzustand wird nicht gespeichert.
 
+Der Pfeil neben einer gespeicherten Sitzung mit TOPs blendet ihr Inhaltsverzeichnis direkt unter dem Listeneintrag ein oder aus. Wählen Sie dort einen TOP, um zur Überschrift zu springen und den TOP bei Bedarf aufzuklappen. Das funktioniert auch bei schreibgeschützten Protokollen. Das Inhaltsverzeichnis der geöffneten Sitzung zeigt auch ungespeicherte TOP-Änderungen. Die Inhaltsverzeichnisse sind beim Neustart und nach einem Datenordnerwechsel wieder eingeklappt. Der PDF-Export bleibt unverändert.
+
 Mit den Pfeilen oder dem Ziehgriff in der Kopfzeile können Sie offene und eingeklappte TOPs umsortieren. Beim Ziehen zeigt eine Linie die Einfügestelle. Nach dem Ablegen werden die TOPs neu nummeriert. Speichern Sie die Sitzung, um die Reihenfolge zu übernehmen. Im Schreibschutz können Sie TOPs ein- und ausklappen, aber nicht verschieben.
 
 Details können in Markdown geschrieben und mit den Formatierungsschaltflächen bearbeitet werden. Aufgaben unter einem TOP haben eine Beschreibung, Verantwortliche und optional ein Fälligkeitsdatum. Bei Entscheidungen können Sie ein Abstimmungsergebnis und gegebenenfalls Stimmenzahlen erfassen. Neue Aufgaben können nur bei Informations- und Diskussionsthemen hinzugefügt werden.
