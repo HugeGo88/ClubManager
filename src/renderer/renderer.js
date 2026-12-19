@@ -2138,22 +2138,19 @@ document.addEventListener('click', async event => {
     }
     return;
   }
-  if ((target.dataset.action === 'toggle-meeting-nav' && state.view === 'meetings') ||
-      (target.dataset.action === 'toggle-invoice-nav' && state.view === 'invoices')) {
-    if (state.view === 'meetings') meetingNavExpanded = !meetingNavExpanded;
+  if (target.dataset.action === 'toggle-meeting-nav' || target.dataset.action === 'toggle-invoice-nav') {
+    if (document.body.inert) return;
+    if (target.dataset.action === 'toggle-meeting-nav') meetingNavExpanded = !meetingNavExpanded;
     else invoiceNavExpanded = !invoiceNavExpanded;
     renderNavigation();
     return;
   }
+  if (target.classList.contains('module-nav-heading') && target.dataset.view === state.view) return;
   document.body.inert = true;
   let addedTask = false;
   try {
     if (target.dataset.view) await changeView(target.dataset.view);
-    if (target.dataset.action === 'toggle-meeting-nav') {
-      if (state.view === 'meetings') meetingNavExpanded = !meetingNavExpanded;
-    } else if (target.dataset.action === 'toggle-invoice-nav') {
-      if (state.view === 'invoices') invoiceNavExpanded = !invoiceNavExpanded;
-    } else if (target.dataset.action) {
+    if (target.dataset.action) {
       if ((await run(target.dataset.action, target)) === false) return;
       addedTask = target.dataset.action === 'add-task';
     }

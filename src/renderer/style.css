@@ -29,23 +29,24 @@ button { cursor: pointer; }
 .activity button:hover, .activity button.active { color: white; background: #303e51; }
 .activity button.active { border-left-color: var(--module-color, #79b4ff); }
 .activity button:focus-visible { outline: 2px solid #79b4ff; outline-offset: -2px; }
-.activity .nav-chevron { width: 16px; height: 16px; margin-left: auto; flex: 0 0 16px; }
-.activity.collapsed .nav-chevron { width: 0; flex-basis: 0; opacity: 0; visibility: hidden; }
-.activity.sidebar-transition .nav-chevron { transition: width 180ms ease, flex-basis 180ms ease, opacity 120ms ease, visibility 0s linear 180ms; }
-.activity.sidebar-transition:not(.collapsed) .nav-chevron { transition: width 180ms ease, flex-basis 180ms ease, opacity 180ms ease, visibility 0s; }
-.activity .meeting-nav-heading[aria-expanded="false"] .nav-chevron,
-.activity .invoice-nav-heading[aria-expanded="false"] .nav-chevron { transform: rotate(-90deg); }
+.activity .module-nav-row { display: flex; }
+.activity .module-nav-heading { flex: 1; min-width: 0; }
+.activity.collapsed .module-nav-heading { padding-inline: 0; }
+.activity .module-nav-toggle { flex: 0 0 32px; width: auto; justify-content: center; padding: 0; border: 0; }
+.activity.collapsed .module-nav-toggle { flex-basis: 24px; }
+.activity .nav-chevron { width: 16px; height: 16px; }
+.activity .module-nav-toggle[aria-expanded="false"] .nav-chevron { transform: rotate(-90deg); }
 .activity .meeting-subnav { padding-left: 16px; }
 .activity .meeting-subnav[hidden] { display: none; }
 .activity .meeting-subnav button { min-height: 42px; border-left-width: 2px; }
 .activity .invoice-subnav { padding-left: 16px; }
 .activity .invoice-subnav button { min-height: 42px; border-left-width: 2px; }
 .activity .meeting-subnav .nav-icon, .activity .invoice-subnav .nav-icon { font-size: 19px; }
-.activity .meeting-nav-heading.parent-active, .activity .invoice-nav-heading.parent-active { color: white; }
+.activity .module-nav-heading.parent-active { color: white; }
 .activity .manual-nav { margin-top: auto; }
 .activity .settings-nav { margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .activity.sidebar-transition, .activity.sidebar-transition .nav-label, .activity.sidebar-transition .nav-chevron { transition: none; }
+  .activity.sidebar-transition, .activity.sidebar-transition .nav-label { transition: none; }
 }
 .settings-tabs { display: flex; gap: 6px; margin: 20px 0; overflow-x: auto; border-bottom: 1px solid #d5dbe2; }
 .settings-tab { flex: 0 0 auto; border: 0; border-bottom: 3px solid transparent; padding: 11px 16px; background: transparent; color: #536176; }

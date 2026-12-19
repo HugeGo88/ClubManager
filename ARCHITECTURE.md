@@ -37,10 +37,11 @@ The sidebar has a collapsible Meetings group with **Offene Aufgaben**,
 group with **Kalender**, plus Settings. Each module has a Settings
 tab and can be disabled; only Meetings is enabled by default. A disabled module
 and its navigation entries are hidden, and the renderer rejects navigation into
-it. The entire Meetings heading toggles its subnavigation and opens the meeting
-view when necessary; toggling while already editing a meeting preserves unsaved
-edits. The Invoices heading likewise toggles its subnavigation and opens the
-Invoices view when necessary. Handbuch, Settings and Versionsverlauf remain available even if all modules are disabled.
+it. The Meetings and Invoices module buttons open their respective views
+without changing subnavigation visibility. Separate chevron buttons toggle
+the subnavigation without switching views or disturbing unsaved edits, even
+in the icon-only sidebar. Handbuch, Settings and Versionsverlauf remain
+available even if all modules are disabled.
 The version history opens on first launch of each version, including fresh
 installs and legacy settings without a version marker.
 

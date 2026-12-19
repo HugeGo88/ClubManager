@@ -225,27 +225,9 @@ async function calendarSmoke(window, port) {
 
     await click('[data-calendar-overflow-dialog] [data-action="close-calendar-overflow"]');
     await waitFor(() => !document.querySelector('[data-calendar-overflow-dialog]'));
-    const invoiceToggle = document.querySelector('[data-action="toggle-invoice-nav"]');
-    const assertInvoiceExpanded = expanded => {
-      if (invoiceToggle.getAttribute('aria-expanded') !== String(expanded) ||
-          document.querySelector('#invoice-subnav').hidden === expanded) {
-        throw new Error('Invoice heading did not toggle its subnavigation');
-      }
-    };
-    if (!invoiceToggle.querySelector('.nav-chevron') || invoiceToggle.getAttribute('aria-controls') !== 'invoice-subnav' ||
-        !invoiceToggle.classList.contains('parent-active')) throw new Error('Invoice navigation must indicate its active calendar and expandable group');
-    assertInvoiceExpanded(true);
-    invoiceToggle.querySelector('.nav-chevron').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await waitFor(() => !document.body.inert && invoiceToggle.classList.contains('active'));
-    assertInvoiceExpanded(false);
-    invoiceToggle.querySelector('.nav-label').click();
-    assertInvoiceExpanded(true);
-    invoiceToggle.querySelector('.nav-icon').click();
-    assertInvoiceExpanded(false);
-    invoiceToggle.click();
-    assertInvoiceExpanded(true);
-    await click('[data-view="calendar"]');
-    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    if (!document.querySelector('[data-view="invoices"]').classList.contains('parent-active')) {
+      throw new Error('Invoice navigation must indicate its active calendar');
+    }
     await click('[data-action="calendar-next"]');
     await click('[data-action="calendar-today"]');
     await waitFor(() => document.querySelector('[data-date="2026-11-21"].today'));
@@ -1771,6 +1753,23 @@ async function main() {
           if (document.querySelector('[data-app-version]')?.textContent !== 'Version: ${app.getVersion()}') {
             throw new Error('Settings must display the running app version with a data folder');
           }
+          const invoiceToggle = document.querySelector('[data-action="toggle-invoice-nav"]');
+          const invoiceHeading = document.querySelector('[data-view="invoices"]');
+          const invoiceSubnav = document.querySelector('#invoice-subnav');
+          invoiceToggle.click();
+          if (!document.querySelector('[data-view="settings"]').classList.contains('active') ||
+              invoiceToggle.getAttribute('aria-expanded') !== 'false' || !invoiceSubnav.hidden) {
+            throw new Error('Invoice chevron must collapse its subnavigation without leaving Settings');
+          }
+          invoiceHeading.click();
+          await waitFor(() => !document.body.inert && invoiceHeading.classList.contains('active'));
+          if (invoiceToggle.getAttribute('aria-expanded') !== 'false' || !invoiceSubnav.hidden) {
+            throw new Error('Opening Invoices must leave its subnavigation collapsed');
+          }
+          invoiceToggle.click();
+          if (invoiceToggle.getAttribute('aria-expanded') !== 'true' || invoiceSubnav.hidden) {
+            throw new Error('Invoice chevron must reopen its subnavigation');
+          }
           await click('[data-view="meetings"]');
           await waitFor(() => document.querySelector('.list'));
           await click('[data-view="statistics"]');
@@ -1822,21 +1821,32 @@ async function main() {
           await waitFor(() => sidebarToggle.getAttribute('aria-pressed') === 'true');
           if (document.querySelector('[data-markdown-editor="0"] .cm-editor') !== dirtyEditor ||
               document.querySelector('[data-field="title"]').value !== 'Beispiel: Vorstandssitzung') throw new Error('Sidebar toggle must preserve unsaved editor state');
+          const meetingToggle = document.querySelector('[data-action="toggle-meeting-nav"]');
+          const sidebar = document.querySelector('.activity');
+          await Promise.all(sidebar.getAnimations().map(animation => animation.finished));
+          const rect = meetingToggle.getBoundingClientRect();
+          if (rect.width < 24 || rect.right > sidebar.getBoundingClientRect().right ||
+              document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('button') !== meetingToggle) {
+            throw new Error('Meeting chevron must remain clickable in the compact sidebar');
+          }
+          meetingToggle.click();
           sidebarToggle.click();
           await waitFor(() => sidebarToggle.getAttribute('aria-pressed') === 'false');
-          const meetingToggle = document.querySelector('[data-action="toggle-meeting-nav"]');
+          await Promise.all(sidebar.getAnimations({ subtree: true }).map(animation => animation.finished));
+          const meetingHeading = document.querySelector('[data-view="meetings"]');
           const assertExpanded = expanded => {
             if (meetingToggle.getAttribute('aria-expanded') !== String(expanded) ||
                 document.querySelector('#meeting-subnav').hidden === expanded) {
-              throw new Error('Meeting heading did not toggle its subnavigation');
+              throw new Error('Unexpected Meeting subnavigation state: expected expanded=' + expanded);
             }
           };
-          assertExpanded(true);
-          meetingToggle.querySelector('.nav-icon').click();
           assertExpanded(false);
-          meetingToggle.querySelector('.nav-label').click();
+          meetingToggle.click();
+          meetingHeading.querySelector('.nav-icon').click();
           assertExpanded(true);
           meetingToggle.querySelector('.nav-chevron').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          assertExpanded(false);
+          meetingHeading.querySelector('.nav-label').click();
           assertExpanded(false);
           meetingToggle.click();
           assertExpanded(true);
@@ -2261,7 +2271,8 @@ async function main() {
         assert.ok(result.absentBeforeExport);
         assert.deepEqual(result.navigation, ['Sitzungen', 'Offene Aufgaben', 'Entscheidungen', 'Alle TOPs', 'Statistiken', 'Mitglieder', 'Rechnungen', 'Kalender', 'Briefe', 'Handbuch', 'Versionsverlauf', 'Einstellungen']);
         assert.deepEqual(result.visibleNavigation.map(item => item.text), result.navigation);
-        assert.ok(result.visibleNavigation.every(item => item.visible), 'Navigation labels must be visible next to their icons');
+        assert.ok(result.visibleNavigation.every(item => item.visible), 'Navigation labels must be visible next to their icons: ' +
+          result.visibleNavigation.filter(item => !item.visible).map(item => item.text).join(', '));
         assert.deepEqual(result.attendanceOptions, ['Anwesend', 'Entschuldigt abwesend', 'Unentschuldigt abwesend']);
         assert.deepEqual(result.typeOptions, ['Diskussion', 'Entscheidung', 'Information']);
         assert.match(result.tasks, /Veranstaltungsort kontaktieren/);

@@ -9,7 +9,7 @@ Dieses Handbuch beschreibt die in dieser Version verfügbaren Funktionen. ClubMa
 3. Wählen Sie ein Modul in der Seitenleiste. Das App-Symbol oben zeigt vier farbige Modulsymbole (Protokoll, Mitglieder, Rechnungen und Briefe). Klicken Sie darauf, um die Beschriftungen ein- oder auszublenden; die Einstellung bleibt gespeichert. In der schmalen Seitenleiste zeigt ein Tooltip den Namen.
 4. **Handbuch**, **Versionsverlauf** und **Einstellungen** sind auch ohne aktivierte Module erreichbar. Der Versionsverlauf öffnet sich beim ersten Start einer neuen Version und zeigt bei datierten Einträgen das Veröffentlichungsdatum.
 
-Die Überschriften **Sitzungen** und **Rechnungen** öffnen ihre jeweilige Modulansicht und klappen die zugehörigen Unterpunkte ein oder aus.
+Die Modulschaltflächen **Sitzungen** und **Rechnungen** öffnen die jeweilige Modulansicht. Nur der Pfeil daneben klappt die Unterpunkte ein oder aus, ohne die Ansicht zu wechseln. Das gilt auch in der schmalen Seitenleiste.
 
 Einzeilige Felder, Auswahllisten und Schaltflächen sind in der ganzen App gleich hoch; nebeneinanderliegende Felder schließen unten bündig ab, auch wenn eine Beschriftung umbricht. In gemeinsamen Formularzeilen sind auch Kontrollkästchen so hoch wie ein Feld. Bei wenig Platz wechseln die Bedienelemente in die nächste Zeile. Vergrößerte Kontrollkästchen haben ihre Beschriftung darüber; in Tabellen und alleinstehend bleiben sie klein.
 
