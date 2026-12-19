@@ -128,8 +128,15 @@ settings.json in userData    user-selected data folder
   Rechnungen exposes Kalender as a submodule; disabling Rechnungen hides both
   Rechnung views and rejects navigation to them.
 - An available calendar event offers an explicit action to create an invoice
-  draft. It copies only the event title and service date or period; invoice date,
-  recipient, prices and tax are not inferred. The optional `calendarSource`
+  draft. Its service date or period comes from the event's dates. The renderer
+  reads explicit German booking labels from the plain-text ICS description at
+  draft creation: `Veranstaltungsname` prefills the position description,
+  falling back to the event title, and `Vor- und Nachname`, `Straße und Hausnummer`
+  and `PLZ und Ort` prefill the editable recipient address. The last label must
+  contain a five-digit postal code followed by the city. Empty, repeated or
+  malformed fields are reported and skipped. Other description contents,
+  including contact information and key handover dates, are not imported.
+  Invoice date, prices and tax are not inferred. The optional `calendarSource`
   invoice field stores the source URL, event/occurrence ID, whether the event is
   UID-less and an independent title/time snapshot. Duplicate warnings match the
   same source and event identity. Later feed changes do not update saved drafts.

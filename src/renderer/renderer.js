@@ -424,6 +424,30 @@ function calendarServiceDates(event) {
     : { serviceDate: '', servicePeriodStart: start, servicePeriodEnd: end };
 }
 
+function calendarBookingFields(event) {
+  const fields = new Map();
+  for (const line of event.description.split(/\r\n?|\n/)) {
+    const match = /^\s*(Veranstaltungsname|Vor- und Nachname|Straße und Hausnummer|PLZ und Ort)\s*:(.*)$/.exec(line);
+    if (!match) continue;
+    const [, label, value] = match;
+    fields.set(label, fields.has(label) ? '' : value.trim());
+  }
+  const postalAddress = /^(\d{5})\s+(\S.*)$/.exec(fields.get('PLZ und Ort') ?? '');
+  const skippedLabels = [...fields]
+    .filter(([label, value]) => !value || (label === 'PLZ und Ort' && !postalAddress))
+    .map(([label]) => label);
+  return {
+    itemDescription: fields.get('Veranstaltungsname') || event.title,
+    recipient: {
+      name: fields.get('Vor- und Nachname') ?? '',
+      street: fields.get('Straße und Hausnummer') ?? '',
+      postalCode: postalAddress?.[1] ?? '',
+      city: postalAddress?.[2] ?? ''
+    },
+    skippedLabels
+  };
+}
+
 async function createInvoiceFromCalendar(event) {
   const folder = state.folder;
   const sourceUrl = calendarState.config?.url;
@@ -449,8 +473,10 @@ async function createInvoiceFromCalendar(event) {
   await loadInvoiceSettings(folder);
   if (state.folder !== folder) throw new Error('Der aktive Datenordner wurde geändert. Erstellen Sie den Entwurf erneut.');
   const invoice = blankInvoice();
+  const { itemDescription, recipient, skippedLabels } = calendarBookingFields(event);
   Object.assign(invoice, calendarServiceDates(event));
-  invoice.items[0].description = event.title;
+  Object.assign(invoice.recipient, recipient);
+  invoice.items[0].description = itemDescription;
   invoice.calendarSource = {
     sourceUrl,
     eventId: event.id,
@@ -473,7 +499,10 @@ async function createInvoiceFromCalendar(event) {
   invoiceState.revision = null;
   state.view = 'invoices';
   state.dirty = true;
-  setMessage('Kalendertermin übernommen. Ergänzen Sie Empfänger, Preis und weitere Rechnungsangaben.');
+  const reviewMessage = 'Kalendertermin übernommen. Prüfen und ergänzen Sie die Rechnungsangaben.';
+  setMessage(skippedLabels.length
+    ? `${reviewMessage} Nicht übernommen (leer, mehrfach vorhanden oder ungültig): ${skippedLabels.join(', ')}.`
+    : reviewMessage, skippedLabels.length > 0);
   document.querySelectorAll('.calendar-event-dialog, .calendar-overflow-dialog').forEach(dialog => dialog.remove());
   await refresh();
   return true;

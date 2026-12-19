@@ -722,10 +722,13 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
         read('[data-invoice-field="serviceDate"]') !== '' ||
         read('[data-invoice-field="servicePeriodStart"]') !== '2026-11-27' ||
         read('[data-invoice-field="servicePeriodEnd"]') !== '2026-11-28' ||
-        read('[data-invoice-item-field="description"]') !== 'Vereinsfest' ||
-        read('[data-invoice-field="recipient.name"]') !== '' ||
+        read('[data-invoice-item-field="description"]') !== 'Herbstabend' ||
+        read('[data-invoice-field="recipient.name"]') !== 'Jana Muster' ||
+        read('[data-invoice-field="recipient.street"]') !== 'Musterstraße 12a' ||
+        read('[data-invoice-field="recipient.postalCode"]') !== '01234' ||
+        read('[data-invoice-field="recipient.city"]') !== 'Neustadt am Fluss' ||
         read('[data-invoice-item-field="unitPriceEuro"]') !== '0,00') {
-      throw new Error('A calendar draft must copy event title and service period without guessing invoice date, recipient or price');
+      throw new Error('A calendar draft must prefill the booking name and address while keeping event dates and normal invoice defaults');
     }
     const setInput = (selector, value) => {
       const input = document.querySelector(selector);
@@ -733,9 +736,6 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     setInput('[data-invoice-field="recipient.name"]', 'Kalenderkunde');
-    setInput('[data-invoice-field="recipient.street"]', 'Kalenderweg 1');
-    setInput('[data-invoice-field="recipient.postalCode"]', '12345');
-    setInput('[data-invoice-field="recipient.city"]', 'Musterstadt');
     setInput('[data-invoice-item-field="unitPriceEuro"]', '25,00');
     document.querySelector('[data-action="save-invoice"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('.status')?.textContent === 'Gespeichert');
@@ -793,6 +793,13 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
         read('[data-invoice-field="servicePeriodEnd"]') !== '') {
       throw new Error('A single-day calendar event must populate only the invoice service date');
     }
+    if (read('[data-invoice-item-field="description"]') !== 'Termin ohne UID' ||
+        read('[data-invoice-field="recipient.name"]') !== '' ||
+        read('[data-invoice-field="recipient.postalCode"]') !== '' ||
+        read('[data-invoice-field="recipient.city"]') !== '' ||
+        !document.querySelector('.notice')?.textContent.includes('PLZ und Ort')) {
+      throw new Error('Missing, ambiguous or malformed booking fields must not be guessed');
+    }
     setInput('[data-invoice-field="recipient.name"]', 'UID-loser Kunde');
     setInput('[data-invoice-field="recipient.street"]', 'Kalenderweg 2');
     setInput('[data-invoice-field="recipient.postalCode"]', '12345');
@@ -826,7 +833,9 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     const record = (await window.club.listInvoices()).find(item => item.invoice.id === '${calendarInvoiceId}');
     if (record?.invoice.calendarSource?.snapshot.title !== 'Vereinsfest' ||
         record.invoice.calendarSource.snapshot.start !== '2026-11-27T00:00:00.000Z' ||
-        record.invoice.items[0].description !== 'Vereinsfest' ||
+        record.invoice.items[0].description !== 'Herbstabend' ||
+        record.invoice.recipient.name !== 'Kalenderkunde' ||
+        record.invoice.recipient.street !== 'Musterstraße 12a' ||
         record.invoice.servicePeriodStart !== '2026-11-27' ||
         record.invoice.servicePeriodEnd !== '2026-11-28') {
       throw new Error('Later changes to the calendar feed must not alter an existing invoice draft or its source snapshot');
@@ -1393,14 +1402,25 @@ async function main() {
       return;
     }
     if (request.url === '/invoice-source.ics') {
-      const event = invoiceCalendarFeed === 'original'
-        ? ['UID:calendar-series', 'DTSTART;VALUE=DATE:20261127', 'DTEND;VALUE=DATE:20261129',
-          'RRULE:FREQ=DAILY;COUNT=3', 'SUMMARY:Vereinsfest']
-        : ['UID:calendar-series', 'DTSTART;VALUE=DATE:20261128', 'DTEND;VALUE=DATE:20261130',
-          'RRULE:FREQ=DAILY;COUNT=3', 'SUMMARY:Vereinsfest geändert'];
-      response.end(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', ...event, 'END:VEVENT',
+      const changed = invoiceCalendarFeed === 'changed';
+      const booking = [
+        `Veranstaltungsname: ${changed ? 'Herbstabend geändert' : 'Herbstabend'} `,
+        ' Vor- und Nachname: Jana Muster ',
+        ` Straße und Hausnummer: ${changed ? 'Anderer Weg 5' : 'Musterstraße 12a'} `,
+        ' PLZ und Ort: 01234 Neustadt am Fluss ',
+        ' Email: buchung@example.invalid ',
+        ' Beschreibung: Bitte nicht den Namen aus dem Freitext übernehmen: Andere Person. ',
+        ' Abholung Schlüssel (HH:MM): 26.11.2026 ',
+        ' Rückgabe des Schlüssels (HH:MM): 29.11.2026 ',
+        ' Mietgegenstand: Vereinsheim'
+      ].join('\\n');
+      response.end(['BEGIN:VCALENDAR', 'BEGIN:VEVENT',
+        'UID:calendar-series', 'DTSTART;VALUE=DATE:20261127', 'DTEND;VALUE=DATE:20261129',
+        'RRULE:FREQ=DAILY;COUNT=3', `SUMMARY:Vereinsfest${changed ? ' geändert' : ''}`,
+        `DESCRIPTION:${booking}`, 'END:VEVENT',
         'BEGIN:VEVENT', 'DTSTART;VALUE=DATE:20261125', 'DTEND;VALUE=DATE:20261126',
-        `SUMMARY:${invoiceCalendarFeed === 'original' ? 'Termin ohne UID' : 'Termin ohne UID geändert'}`,
+        'SUMMARY:Termin ohne UID',
+        'DESCRIPTION:Vor- und Nachname: Alex Muster\\nVor- und Nachname: Kim Muster\\nPLZ und Ort: 1234 Neustadt',
         'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
       return;
     }
