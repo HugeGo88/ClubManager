@@ -393,8 +393,8 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     if (await window.club.getInvoiceTemplate() !== null) {
       throw new Error('An incomplete invoice template must be rejected without replacing the active template');
     }
-    const originalConfirm = window.confirm;
-    window.confirm = () => true;
+    const originalConfirm = window.confirmAction;
+    window.confirmAction = () => true;
     document.querySelector('[data-action="choose-invoice-template"]').click();
     await waitFor(async () => (await window.club.getInvoiceTemplate())?.endsWith('/invoice.html'));
     document.querySelector('[data-settings-tab="general"]').click();
@@ -403,15 +403,28 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     await waitFor(async () => (await window.club.getProtocolCss())?.endsWith('/pdf.css'));
     document.querySelector('[data-settings-tab="invoices"]').click();
     await waitFor(() => document.querySelector('[data-action="reset-invoice-template"]'));
-    window.confirm = () => false;
+    window.confirmAction = originalConfirm;
+    const importedTemplate = await window.club.getInvoiceTemplate();
     document.querySelector('[data-action="reset-invoice-template"]').click();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    const confirmation = await waitFor(() => document.querySelector('[data-confirmation-dialog]'));
+    const confirmButton = confirmation.querySelector('[data-confirmation-confirm]');
+    if (!confirmation.open || confirmButton?.textContent !== 'Zurücksetzen' ||
+        !confirmButton.classList.contains('danger') ||
+        confirmation.querySelector('[data-confirmation-cancel]')?.textContent !== 'Abbrechen') {
+      throw new Error('Template reset must use a German, action-specific confirmation dialog');
+    }
+    confirmation.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    if (!confirmation.open) throw new Error('Clicking outside the confirmation must not dismiss it');
+    confirmation.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => !document.querySelector('[data-confirmation-dialog]'));
+    await waitFor(() => !document.body.inert);
     if (!(await window.club.getInvoiceTemplate())) {
       throw new Error('Cancelling template reset must preserve the imported invoice template');
     }
-    window.confirm = () => true;
     document.querySelector('[data-action="reset-invoice-template"]').click();
-    await waitFor(async () => (await window.club.getInvoiceTemplate()) === null);
+    const resetConfirmation = await waitFor(() => document.querySelector('[data-confirmation-dialog]'));
+    resetConfirmation.querySelector('[data-confirmation-confirm]').click();
+    await waitFor(async () => !document.body.inert && (await window.club.getInvoiceTemplate()) === null);
     const defaultPreview = await window.club.previewInvoiceHtml({
       id: 'b6f9c26e-9f4d-4c3a-a864-8e235fb91dc1',
       invoiceDate: '2026-11-20',
@@ -434,7 +447,7 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     }
     document.querySelector('[data-action="choose-invoice-template"]').click();
     await waitFor(async () => (await window.club.getInvoiceTemplate())?.endsWith('/invoice.html'));
-    window.confirm = originalConfirm;
+    window.confirmAction = originalConfirm;
     document.querySelector('[data-view="invoices"]').click();
     await waitFor(() => document.querySelector('[data-action="new-invoice"]'));
     document.querySelector('[data-action="new-invoice"]').click();
@@ -711,11 +724,11 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     const dialog = await waitFor(() => document.querySelector('[data-calendar-event-dialog]'));
     const create = dialog.querySelector('[data-action="create-invoice-from-calendar"]');
     if (!create) throw new Error('The calendar detail must offer an explicit draft action');
-    const originalConfirm = window.confirm;
-    window.confirm = message => { unexpectedConfirmation = message; return true; };
+    const originalConfirm = window.confirmAction;
+    window.confirmAction = message => { unexpectedConfirmation = message; return true; };
     create.click();
     await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
-    window.confirm = originalConfirm;
+    window.confirmAction = originalConfirm;
     if (unexpectedConfirmation) throw new Error('An unexpected duplicate prompt was shown: ' + unexpectedConfirmation);
     const read = selector => document.querySelector(selector)?.value;
     if (read('[data-invoice-field="invoiceDate"]') !== '2026-11-21' ||
@@ -767,19 +780,19 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     sameOccurrence.click();
     const duplicateDialog = await waitFor(() => document.querySelector('[data-calendar-event-dialog]'));
     let duplicatePrompt = '';
-    window.confirm = message => { duplicatePrompt = message; return false; };
+    window.confirmAction = message => { duplicatePrompt = message; return false; };
     duplicateDialog.querySelector('[data-action="create-invoice-from-calendar"]').click();
     await waitFor(() => !document.body.inert);
     if (!duplicatePrompt.includes('Kalenderkunde') ||
         (await window.club.listInvoices()).filter(item => item.invoice.calendarSource?.eventId === record.invoice.calendarSource.eventId).length !== 1) {
       throw new Error('Existing linked invoices must be shown before a duplicate draft is cancelled');
     }
-    window.confirm = () => true;
+    window.confirmAction = () => true;
     duplicateDialog.querySelector('[data-action="create-invoice-from-calendar"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
     document.querySelector('[data-action="select-invoice"][data-id="' + record.invoice.id + '"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
-    window.confirm = originalConfirm;
+    window.confirmAction = originalConfirm;
     document.querySelector('[data-view="calendar"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
     const uidlessEvent = await waitFor(() => [...document.querySelectorAll('.calendar-grid-event')]
@@ -951,8 +964,8 @@ async function invoicePaymentSmoke(window) {
     setValue('[data-payment-field="amount"]', '10,00');
     document.querySelector('[data-action="record-invoice-payment"]').click();
     await waitFor(() => !document.body.inert && remainingText() === '60,00 €');
-    const originalConfirm = window.confirm;
-    window.confirm = () => true;
+    const originalConfirm = window.confirmAction;
+    window.confirmAction = () => true;
     document.querySelectorAll('[data-action="delete-invoice-payment"]')[1].click();
     await waitFor(() => !document.body.inert && remainingText() === '70,00 €');
     setValue('[data-payment-field="date"]', '');
@@ -965,7 +978,7 @@ async function invoicePaymentSmoke(window) {
     setValue('[data-payment-field="date"]', paymentDate);
     setValue('[data-payment-field="amount"]', '');
     let confirmation = '';
-    window.confirm = message => { confirmation = message; return false; };
+    window.confirmAction = message => { confirmation = message; return false; };
     document.querySelector('[data-action="record-invoice-balance"]').click();
     await waitFor(() => !document.body.inert);
     if (!confirmation.includes('70,00 €') || !confirmation.includes('endgültig gesperrt') ||
@@ -973,10 +986,10 @@ async function invoicePaymentSmoke(window) {
         (await window.club.listInvoices()).find(item => item.invoice.id === saved.invoice.id).payments.length !== 1) {
       throw new Error('Cancelling the balance payment must preserve entries and show the final-lock warning');
     }
-    window.confirm = () => true;
+    window.confirmAction = () => true;
     document.querySelector('[data-action="record-invoice-balance"]').click();
     await waitFor(() => !document.body.inert && statusText() === 'Bezahlt');
-    window.confirm = originalConfirm;
+    window.confirmAction = originalConfirm;
     if (remainingText() !== '0,00 €' || document.querySelector('[data-invoice-girocode-warning]') ||
         document.querySelector('[data-payment-field="amount"]') ||
         document.querySelector('[data-action="edit-invoice-payment"]') ||
@@ -1302,10 +1315,10 @@ async function previewSelectionSmoke(window) {
       editorTitle.value = 'Entwurf für die Vorschau';
       editorTitle.dispatchEvent(new Event('input', { bubbles: true }));
       const retainedFrame = frame();
-      const originalConfirm = window.confirm;
+      const originalConfirm = window.confirmAction;
       try {
         let prompted = false;
-        window.confirm = message => {
+        window.confirmAction = message => {
           prompted = message.includes('Ungespeicherte Änderungen');
           return false;
         };
@@ -1314,10 +1327,10 @@ async function previewSelectionSmoke(window) {
             editorTitle.value !== 'Entwurf für die Vorschau') {
           throw new Error(module + ': canceling a switch must preserve the draft, selection and PDF viewer');
         }
-        window.confirm = () => true;
+        window.confirmAction = () => true;
         await select(missing);
       } finally {
-        window.confirm = originalConfirm;
+        window.confirmAction = originalConfirm;
       }
       assertMessage(missing, 'status', 'noch kein PDF exportiert');
       await click('.preview-pane [data-action="close-preview"]');
@@ -2053,11 +2066,11 @@ async function main() {
               document.querySelector('[data-field="title"]').value !== 'Beispiel: Vorstandssitzung') {
             throw new Error('Collapsing navigation must preserve unsaved editor state');
           }
-          const originalConfirm = window.confirm;
-          window.confirm = () => false;
+          const originalConfirm = window.confirmAction;
+          window.confirmAction = () => false;
           await click('[data-view="decisions"]');
           await waitFor(() => !document.body.inert);
-          window.confirm = originalConfirm;
+          window.confirmAction = originalConfirm;
           if (document.querySelector('main h1')?.textContent !== 'Sitzung bearbeiten' ||
               document.querySelector('[data-field="title"]').value !== 'Beispiel: Vorstandssitzung') {
             throw new Error('Declining to discard must preserve the meeting');
@@ -2342,12 +2355,13 @@ async function main() {
           }
           pointToggle(0).click();
           pointToggle(1).click();
-          const lockConfirm = window.confirm;
-          window.confirm = () => true;
+          const lockConfirm = window.confirmAction;
+          window.confirmAction = () => true;
           const unlockToggle = document.querySelector('[data-meeting-read-only]');
           unlockToggle.checked = false;
           unlockToggle.dispatchEvent(new Event('change', { bubbles: true }));
-          window.confirm = lockConfirm;
+          await waitFor(() => document.querySelector('.status')?.textContent.includes('Ungespeicherte Änderungen'));
+          window.confirmAction = lockConfirm;
           if (!savedMeetingRow().querySelector('.meeting-lock-icon')) throw new Error('Unsaved unlock changes must not affect the meeting list');
           await click('[data-action="save"]');
           await waitFor(() => !savedMeetingRow()?.querySelector('.meeting-lock-icon'));
@@ -2390,10 +2404,11 @@ async function main() {
           if (contents().children.length !== agendaSize + 1 || !contentsEntry(agendaSize).textContent.includes('Ohne Überschrift')) {
             throw new Error('A new unsaved TOP must immediately appear in the contents');
           }
-          const removeConfirm = window.confirm;
-          window.confirm = () => true;
+          const removeConfirm = window.confirmAction;
+          window.confirmAction = () => true;
           await click('[data-action="remove-point"][data-index="' + agendaSize + '"]');
-          window.confirm = removeConfirm;
+          await waitFor(() => !document.body.inert && contents().children.length === agendaSize);
+          window.confirmAction = removeConfirm;
           if (contents().children.length !== agendaSize) throw new Error('A removed unsaved TOP must disappear from the contents');
           await click('[data-action="move-up"][data-index="1"]');
           await waitFor(() => pointBody(0).hidden);
@@ -2610,20 +2625,20 @@ async function main() {
           const originalTitle = title.value;
           title.value = 'Ungespeicherte Sitzung';
           title.dispatchEvent(new Event('input', { bubbles: true }));
-          const confirmDiscard = window.confirm;
+          const confirmDiscard = window.confirmAction;
           let prompts = 0;
-          window.confirm = () => { prompts++; return false; };
+          window.confirmAction = () => { prompts++; return false; };
           document.querySelector('[data-action="jump-to-meeting-point"][data-id="${undatedId}"]').click();
           await waitFor(() => !document.body.inert);
-          window.confirm = confirmDiscard;
+          window.confirmAction = confirmDiscard;
           if (prompts !== 1 || !title.isConnected || title.value !== 'Ungespeicherte Sitzung') {
             throw new Error('Canceling a jump to another meeting must retain unsaved edits');
           }
-          window.confirm = () => true;
+          window.confirmAction = () => true;
           document.querySelector('[data-action="select"][data-id="${saved.meeting.id}"]').click();
           await waitFor(() => !title.isConnected && !document.body.inert &&
             document.querySelector('[data-field="title"]')?.value === originalTitle);
-          window.confirm = confirmDiscard;
+          window.confirmAction = confirmDiscard;
           const option = document.querySelector('[data-include-earlier-tasks]');
           if (option.checked) throw new Error('Earlier tasks must be unchecked by default');
           option.click();
@@ -3293,21 +3308,25 @@ async function main() {
           if (!document.querySelector('[data-point="1"][data-task="0"][data-field="done"]').checked) {
             throw new Error('Task completion in the overview must persist on a read-only protocol');
           }
-          const originalConfirm = window.confirm;
+          const originalConfirm = window.confirmAction;
           let confirmations = 0;
           try {
-            window.confirm = () => { confirmations++; return false; };
+            window.confirmAction = () => { confirmations++; return false; };
             document.querySelector('[data-meeting-read-only]').click();
+            await waitFor(() => document.querySelector('[data-meeting-read-only]')?.checked);
             if (!document.querySelector('[data-meeting-read-only]').checked ||
                 !document.querySelector('[data-field="title"]').disabled) throw new Error('Cancelling unlock must retain protection');
-            window.confirm = () => { confirmations++; return true; };
+            window.confirmAction = () => { confirmations++; return true; };
             document.querySelector('[data-meeting-read-only]').click();
+            await waitFor(() => !document.querySelector('[data-meeting-read-only]')?.checked &&
+              !document.querySelector('[data-field="title"]').disabled &&
+              document.querySelector('[data-markdown-editor="0"] .cm-content').getAttribute('contenteditable') === 'true');
             if (document.querySelector('[data-meeting-read-only]').checked ||
                 document.querySelector('[data-field="title"]').disabled ||
                 document.querySelector('[data-markdown-editor="0"] .cm-content').getAttribute('contenteditable') !== 'true' ||
                 confirmations !== 2) throw new Error('Confirming unlock must restore editing');
           } finally {
-            window.confirm = originalConfirm;
+            window.confirmAction = originalConfirm;
           }
           const unlock = document.querySelector('[data-meeting-read-only]');
           document.querySelector('[data-action="save"]').click();
@@ -3351,11 +3370,11 @@ async function main() {
           };
           document.querySelector('[data-view="settings"]').click();
           await waitFor(() => document.querySelector('[data-action="reset-protocol-css"]'));
-          window.confirm = () => false;
+          window.confirmAction = () => false;
           document.querySelector('[data-action="reset-protocol-css"]').click();
           await new Promise(resolve => setTimeout(resolve, 50));
           if (!await window.club.getProtocolCss()) throw new Error('Canceling CSS reset must preserve the customization');
-          window.confirm = () => true;
+          window.confirmAction = () => true;
           document.querySelector('[data-action="reset-protocol-css"]').click();
           await waitFor(() => document.querySelector('[data-protocol-css]')?.textContent.includes('Standardlayout'));
           document.querySelector('[data-view="meetings"]').click();
@@ -3470,7 +3489,7 @@ async function main() {
           await waitFor(() => document.querySelector('[data-settings-tab="meetings"]'));
           document.querySelector('[data-settings-tab="meetings"]').click();
           await waitFor(() => document.querySelector('[data-action="reset-meeting-template"]'));
-          window.confirm = () => true;
+          window.confirmAction = () => true;
           document.querySelector('[data-action="reset-meeting-template"]').click();
           await waitFor(() => document.querySelector('[data-meeting-template]')?.textContent.includes('Standardvorlage'));
           document.querySelector('[data-view="meetings"]').click();
@@ -3618,15 +3637,15 @@ async function main() {
           const title = document.querySelector('[data-letter-field="title"]');
           title.value = 'Testbrief';
           title.dispatchEvent(new Event('input', { bubbles: true }));
-          const confirm = window.confirm;
-          window.confirm = () => false;
+          const confirm = window.confirmAction;
+          window.confirmAction = () => false;
           try {
             document.querySelector('[data-view="manual"]').click();
             await waitFor(() => !document.body.inert);
             if (document.querySelector('[data-letter-field="title"]')?.value !== 'Testbrief' ||
                 !document.querySelector('.status').textContent.includes('Ungespeicherte')) throw new Error('Manual navigation must honor unsaved changes');
           } finally {
-            window.confirm = confirm;
+            window.confirmAction = confirm;
           }
           const editor = document.querySelector('[data-letter-editor] .cm-content');
           editor.focus();
@@ -3777,7 +3796,7 @@ async function main() {
           await waitFor(() => document.querySelector('[data-settings-tab="letters"]'));
           document.querySelector('[data-settings-tab="letters"]').click();
           await waitFor(() => document.querySelector('[data-action="reset-letter-template"]'));
-          window.confirm = () => true;
+          window.confirmAction = () => true;
           document.querySelector('[data-action="reset-letter-template"]').click();
           await waitFor(() => document.querySelector('[data-letter-template]')?.textContent.includes('Standardvorlage'));
           document.querySelector('[data-settings-tab="general"]').click();
@@ -4030,10 +4049,10 @@ async function main() {
           const title = await waitFor(() => document.querySelector('[data-field="title"]'));
           title.value = 'Entwurf bei Modulauswahl';
           title.dispatchEvent(new Event('input', { bubbles: true }));
-          const confirm = window.confirm;
-          window.confirm = () => false;
+          const confirm = window.confirmAction;
+          window.confirmAction = () => false;
           await click('[data-view="settings"]');
-          window.confirm = confirm;
+          window.confirmAction = confirm;
           await click('[data-settings-tab="meetings"]');
           const toggle = await waitFor(() => document.querySelector('[data-module-toggle="meetings"]'));
           toggle.click();
@@ -4096,14 +4115,14 @@ async function main() {
           draft.dispatchEvent(new Event('input', { bubbles: true }));
           await click('[data-view="settings"]');
           await click('[data-settings-tab="general"]');
-          const confirmRemoval = window.confirm;
-          window.confirm = () => true;
+          const confirmRemoval = window.confirmAction;
+          window.confirmAction = () => true;
           const unregister = [...document.querySelectorAll('[data-action="unregister-folder"]')]
             .find(item => item.dataset.path === firstFolder);
           unregister.click();
           (await waitFor(() => document.querySelector('.folder-switch-dialog'))).querySelector('[value="cancel"]').click();
           await waitFor(() => !document.body.inert && !document.querySelector('.folder-switch-dialog'));
-          window.confirm = confirmRemoval;
+          window.confirmAction = confirmRemoval;
           if (await window.club.getFolder() !== firstFolder) throw new Error('Cancel must prevent unregistering the active draft folder');
           await click('[data-settings-tab="members"]');
           const membersBefore = (await window.club.getModules()).members;
@@ -4311,22 +4330,22 @@ async function main() {
           const savedButton = await waitFor(() => document.querySelector('[data-action="select"][data-id="${deletionTestMeeting.id}"]'));
           savedButton.click();
           await waitFor(() => !document.body.inert && document.querySelector('[data-action="delete-meeting"]'));
-          const originalConfirm = window.confirm;
+          const originalConfirm = window.confirmAction;
           let confirmation = '';
           try {
-            window.confirm = message => { confirmation = message; return false; };
+            window.confirmAction = message => { confirmation = message; return false; };
             document.querySelector('[data-action="delete-meeting"]').click();
             await waitFor(() => !document.body.inert);
             if (!confirmation.includes('endgültig löschen') ||
                 !(await window.club.listMeetings()).some(item => item.meeting.id === meeting.id)) {
               throw new Error('Canceling meeting deletion must preserve the saved meeting');
             }
-            window.confirm = message => { confirmation = message; return true; };
+            window.confirmAction = message => { confirmation = message; return true; };
             document.querySelector('[data-action="delete-meeting"]').click();
             await waitFor(() => !document.body.inert &&
               document.querySelector('[role="status"]')?.textContent.includes('Sitzung und gespeichertes PDF wurden gelöscht.'));
           } finally {
-            window.confirm = originalConfirm;
+            window.confirmAction = originalConfirm;
           }
           if ((await window.club.listMeetings()).some(item => item.meeting.id === meeting.id)) {
             throw new Error('Confirmed meeting deletion must remove the saved meeting');
@@ -4334,15 +4353,68 @@ async function main() {
         })()`);
         await assert.rejects(fs.access(path.join(data, 'meetings', `${deletionTestMeeting.id}.json`)), { code: 'ENOENT' });
         await assert.rejects(fs.access(path.join(data, 'meetings', 'protocols', `${deletionTestMeeting.id}.pdf`)), { code: 'ENOENT' });
+        const preventQuit = event => event.preventDefault();
+        app.on('before-quit', preventQuit);
+        try {
+          await window.webContents.executeJavaScript(`(async () => {
+            const waitFor = async test => {
+              for (let i = 0; i < 200; i++) {
+                const value = await test();
+                if (value) return value;
+                await new Promise(resolve => setTimeout(resolve, 25));
+              }
+              throw new Error('Timed out preparing window-close smoke test');
+            };
+            document.querySelector('[data-action="new"]').click();
+            await waitFor(() => !document.body.inert &&
+              document.querySelector('.status')?.textContent.includes('Ungespeicherte Änderungen'));
+          })()`);
+          const waitForCloseConfirmation = async () => {
+            for (let attempt = 0; attempt < 200; attempt++) {
+              const details = await window.webContents.executeJavaScript(`(() => {
+                const dialog = document.querySelector('[data-confirmation-dialog]');
+                if (!dialog) return null;
+                return {
+                  message: dialog.querySelector('#confirmation-dialog-message')?.textContent,
+                  action: dialog.querySelector('[data-confirmation-confirm]')?.textContent,
+                  cancel: dialog.querySelector('[data-confirmation-cancel]')?.textContent
+                };
+              })()`);
+              if (details) return details;
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            throw new Error('Timed out waiting for the localized close confirmation');
+          };
+          window.close();
+          const cancelledClose = await waitForCloseConfirmation();
+          assert.deepEqual(cancelledClose, {
+            message: 'Ungespeicherte Änderungen verwerfen?',
+            action: 'Verwerfen',
+            cancel: 'Abbrechen'
+          });
+          await window.webContents.executeJavaScript(`document.querySelector('[data-confirmation-cancel]').click()`);
+          await new Promise(resolve => setTimeout(resolve, 50));
+          assert.equal(window.isDestroyed(), false, 'Canceling the close warning must keep the window open');
+          assert.match(await window.webContents.executeJavaScript(`document.querySelector('.status')?.textContent || ''`),
+            /Ungespeicherte Änderungen/);
+          const closed = new Promise(resolve => window.once('closed', resolve));
+          window.close();
+          await waitForCloseConfirmation();
+          await window.webContents.executeJavaScript(`document.querySelector('[data-confirmation-confirm]').click()`);
+          await closed;
+          assert.equal(window.isDestroyed(), true, 'Confirming the close warning must close the window');
+        } finally {
+          app.removeListener('before-quit', preventQuit);
+        }
         console.log('Electron smoke test passed: folder switching, dirty-draft decisions, task filtering, conflict recovery, and PDF export.');
         clearTimeout(timeout);
         await new Promise(resolve => calendarServer.close(resolve));
-        window.destroy();
+        if (!window.isDestroyed()) window.destroy();
         app.exit(0);
       } catch (error) {
         console.error(error);
         clearTimeout(timeout);
-        window.destroy();
+        if (!window.isDestroyed()) window.destroy();
         app.exit(1);
       }
     });

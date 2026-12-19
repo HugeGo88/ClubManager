@@ -20,6 +20,8 @@ async function invoke(channel, ...args) {
 contextBridge.exposeInMainWorld('club', {
   awaitStartup: () => invoke('app:startup'),
   startupComplete: () => ipcRenderer.send('app:startup-complete'),
+  onPrepareClose: callback => ipcRenderer.on('app:prepare-close', callback),
+  respondToClose: shouldClose => ipcRenderer.send('app:close-response', shouldClose),
   getVersion: () => invoke('app:version'),
   getManual: () => invoke('manual:get'),
   getChangelog: () => invoke('changelog:get'),

@@ -15,6 +15,8 @@ Einzeilige Felder, Auswahllisten und Schaltflächen sind in der ganzen App gleic
 
 Schaltflächen zum Löschen und Entfernen zeigen einen Mülleimer. Wenn Sie den Mauszeiger über das Symbol halten, zeigt ein Tooltip, was gelöscht oder entfernt wird.
 
+Bestätigungsdialoge sind deutsch beschriftet und benennen die jeweilige Aktion, zum Beispiel **Löschen** oder **Zurücksetzen**. Beim Schließen mit ungespeicherten Änderungen können Sie **Verwerfen** oder **Abbrechen** wählen. **Abbrechen** oder die Escape-Taste schließt den Dialog ohne die Aktion auszuführen. Ein Klick außerhalb des Dialogs schließt ihn nicht.
+
 ClubManager liest die Modulauswahl beim Öffnen oder Wechseln eines Datenordners, beim Aufrufen der Einstellungen und über **Modul-Einstellungen neu laden**. Änderungen auf anderen Computern werden nicht laufend übernommen. Erkennt die letzte Prüfung vor dem Ersetzen der Datei eine Änderung seit dem Laden, lehnt ClubManager das Speichern mit einem Konflikt ab. Laden Sie die Modul-Einstellungen neu, prüfen Sie die Auswahl und nehmen Sie Ihre Änderung erneut vor. Eine Änderung, die erst nach dieser Prüfung und vor dem Ersetzen der Datei geschrieben wird, ist nicht geschützt und kann überschrieben werden.
 
 Ein geöffneter Sitzungs- oder Briefentwurf bleibt beim Aufrufen der Einstellungen erhalten, sofern sein Modul sichtbar bleibt. Würde eine Änderung oder Aktualisierung das bearbeitete Modul ausblenden, können Sie den Entwurf speichern, verwerfen oder abbrechen. Ein Abbruch oder ein Fehler beim Speichern des Entwurfs lässt den Editor und die bisherige Auswahl unverändert. Beim Abbrechen einer Aktualisierung bleiben auch die neueren Einstellungen auf dem Datenträger unverändert.

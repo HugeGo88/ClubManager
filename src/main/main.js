@@ -44,6 +44,8 @@ let settingsLoaded = false;
 let startupError;
 let startupErrorIsFatal = false;
 let startupComplete = false;
+let closeRequestPending = false;
+let allowWindowClose = false;
 let startupReady = Promise.resolve();
 let writeQueue = Promise.resolve();
 let downloadedUpdate = false;
@@ -402,6 +404,14 @@ function registerHandlers() {
   ipcMain.handle('app:startup', async () => {
     await startupReady;
     return moduleSettings;
+  });
+  ipcMain.on('app:close-response', (event, shouldClose) => {
+    if (event.sender !== mainWindow?.webContents || !closeRequestPending ||
+        typeof shouldClose !== 'boolean') return;
+    closeRequestPending = false;
+    if (!shouldClose) return;
+    allowWindowClose = true;
+    mainWindow.close();
   });
   ipcMain.on('app:startup-complete', event => {
     if (event.sender !== mainWindow?.webContents) return;
@@ -1167,6 +1177,13 @@ app.whenReady().then(async () => {
   mainWindow = new BrowserWindow({
     width: 1280, height: 800, minWidth: 850, minHeight: 600, show: false, icon: appIcon,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  mainWindow.on('close', event => {
+    if (allowWindowClose || !startupComplete) return;
+    event.preventDefault();
+    if (closeRequestPending) return;
+    closeRequestPending = true;
+    mainWindow.webContents.send('app:prepare-close');
   });
   await mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   app.on('activate', () => {

@@ -23,7 +23,7 @@
     "test:electron": "electron scripts/electron-smoke.cjs",
     "pretest:electron:invoices": "node scripts/check-node-version.cjs && npm run build:assets",
     "test:electron:invoices": "electron scripts/electron-invoice-smoke.cjs",
-    "lint:smoke": "eslint \"scripts/electron*smoke.cjs\"",
+    "lint:smoke": "eslint \"scripts/electron*smoke.cjs\" \"src/renderer/*.js\"",
     "predist:mac": "npm run build:assets",
     "dist:mac": "electron-builder --mac dmg --arm64",
     "predist:win": "npm run build:assets",

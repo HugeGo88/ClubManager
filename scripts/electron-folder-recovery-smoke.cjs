@@ -671,8 +671,8 @@ async function main() {
         throw new Error('The unavailable folder must be clearly marked in Settings');
       }
 
-      const confirm = window.confirm;
-      window.confirm = () => true;
+      const confirm = window.confirmAction;
+      window.confirmAction = () => true;
       document.querySelector('[data-action="relink-folder"]').click();
       await waitFor(async () => {
         const folders = await window.club.getFolders();

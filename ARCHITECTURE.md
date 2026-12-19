@@ -71,7 +71,10 @@ settings.json in userData    user-selected data folder
   then a startup IPC handshake closes the splash only after the renderer reports
   that it is ready. If the data folder is unavailable, the renderer receives a
   null folder and keeps settings and folder selection available while guarding
-  folder-backed views and operations. Source-mode runs do not perform updates.
+  folder-backed views and operations. After startup, the main process
+  intercepts window-close requests and asks the renderer whether unsaved edits
+  should be discarded before allowing the close. Source-mode runs do not perform
+  updates.
 - [src/main/preload.js](src/main/preload.js) exposes the restricted `window.club`
   API, wrapping `ipcRenderer.invoke` and translating common filesystem errors.
   IPC covers application version, folder selection, registry, activation and
@@ -462,8 +465,12 @@ remain separate operational steps.
   squares with labels above. Standalone and table checkboxes keep their native
   dimensions.
   Delete and remove buttons share a compact trash icon with action-specific
-  tooltips and accessible names; their existing warning colors and text-based
-  confirmations are preserved.
+  tooltips and accessible names. Binary confirmations use a shared in-app
+  `<dialog>` with German action-specific buttons; Escape cancels, and clicking
+  outside does not dismiss it. The separate save/discard/cancel dialog for
+  folder and module transitions remains a three-choice interaction. Window
+  close requests use the same confirmation when drafts or letter placeholders
+  are unsaved; the renderer reports the decision through restricted preload IPC.
   Async button actions make the body inert, handle failures as visible notices
   and then re-render. Navigation checks for unsaved meeting and letter edits;
   moving between an editor and Settings retains the editor.
@@ -569,7 +576,8 @@ inject an error at the atomic rename rather than relying on platform-specific
 directory permissions. The Electron smoke tests exercise the application through Electron, including
 meeting and letter draft decisions for folder and module transitions, navigation,
 settings, lists, conflicts and PDF export. They
-also verify copied customizations, reset/default behavior, and PDF output when
+also verify the localized window-close discard/cancel flow, copied customizations,
+reset/default behavior, and PDF output when
 switching between two folders; separate processes verify unavailable-folder
 and configuration recovery, relinking, non-destructive unregister, a
 deterministic initialization-write failure and retry, guarded external refresh,
@@ -582,9 +590,10 @@ the payment workflow — partial payment, overpayment rejection, entry editing
 and deletion, the GiroCode warning, the permanent full-payment lock and its
 survival across an app restart — without the unrelated Electron flows.
 The pull-request workflow runs both suites, checks the smoke-test scripts for
-unused variables and syntax, and provides a virtual display for Electron. It
-installs Electron before configuring its Linux sandbox helper with root
-ownership and setuid permissions.
+unused variables and syntax, and forbids browser-native alert, confirm, prompt
+and beforeunload prompts in renderer source. It provides a virtual display for
+Electron. It installs Electron before configuring its Linux sandbox helper
+with root ownership and setuid permissions.
 The `start`, Electron smoke test and distribution scripts build the editor and
 versioned manual through npm lifecycle scripts. VS Code's debug configurations
 also build these assets first.

@@ -292,8 +292,66 @@ function letterEditor(letter) {
     </div>`;
 }
 
-function confirmDiscard() {
-  return !state.dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
+function confirmAction(message, { confirmLabel = 'Bestätigen', destructive = false } = {}) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'confirmation-dialog';
+  dialog.setAttribute('data-confirmation-dialog', '');
+  dialog.setAttribute('aria-labelledby', 'confirmation-dialog-title');
+  dialog.setAttribute('aria-describedby', 'confirmation-dialog-message');
+
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const title = document.createElement('h2');
+  title.id = 'confirmation-dialog-title';
+  title.textContent = 'Bitte bestätigen';
+  const text = document.createElement('p');
+  text.id = 'confirmation-dialog-message';
+  text.className = 'confirmation-message';
+  text.textContent = message;
+  const actions = document.createElement('div');
+  actions.className = 'row';
+
+  const cancelButton = document.createElement('button');
+  cancelButton.type = 'submit';
+  cancelButton.className = 'action';
+  cancelButton.dataset.confirmationCancel = '';
+  cancelButton.value = 'cancel';
+  cancelButton.textContent = 'Abbrechen';
+  const confirmButton = document.createElement('button');
+  confirmButton.type = 'submit';
+  confirmButton.className = `action${destructive ? ' danger' : ' primary'}`;
+  confirmButton.dataset.confirmationConfirm = '';
+  confirmButton.value = 'confirm';
+  confirmButton.textContent = confirmLabel;
+  actions.append(cancelButton, confirmButton);
+  form.append(title, text, actions);
+  dialog.append(form);
+  document.body.append(dialog);
+
+  return new Promise((resolve, reject) => {
+    dialog.addEventListener('close', () => {
+      const confirmed = dialog.returnValue === 'confirm';
+      dialog.remove();
+      resolve(confirmed);
+    }, { once: true });
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      dialog.close('cancel');
+    }, { once: true });
+    try {
+      dialog.showModal();
+    } catch (error) {
+      dialog.remove();
+      reject(error);
+    }
+  });
+}
+
+async function confirmDiscard() {
+  return !state.dirty || await window.confirmAction('Ungespeicherte Änderungen verwerfen?', {
+    confirmLabel: 'Verwerfen',
+    destructive: true
+  });
 }
 
 function confirmFolderSwitch(reason = 'Ordnerwechsel') {
@@ -466,7 +524,9 @@ async function createInvoiceFromCalendar(event) {
     const existing = matching.map(({ invoice, issued }) =>
       `- ${issued?.number || invoice.recipient.name || 'Rechnungsentwurf'} · ${formatCalendarEventTime(invoice.calendarSource.snapshot)}`
     ).join('\n');
-    if (!window.confirm(`Für diesen Kalendertermin bestehen bereits verknüpfte Rechnungen:\n${existing}\n\nMöchten Sie einen weiteren Rechnungsentwurf erstellen?`)) {
+    if (!await window.confirmAction(`Für diesen Kalendertermin bestehen bereits verknüpfte Rechnungen:\n${existing}\n\nMöchten Sie einen weiteren Rechnungsentwurf erstellen?`, {
+      confirmLabel: 'Trotzdem erstellen'
+    })) {
       return false;
     }
   }
@@ -1603,7 +1663,7 @@ async function changeView(view) {
     return;
   }
   const preserveEditor = view === 'settings' || (state.view === 'settings' && view === editedModule());
-  if (!preserveEditor && !confirmDiscard()) return;
+  if (!preserveEditor && !await confirmDiscard()) return;
   let refreshError;
   if (view === 'settings') {
     if (!await refreshFolderModules({ onlyIfFolder: true, onReloadError: error => { refreshError = error; } })) return;
@@ -1665,7 +1725,7 @@ async function run(action, target) {
       break;
     }
     case 'new-invoice':
-      if (!confirmDiscard()) return;
+      if (!await confirmDiscard()) return;
       closePdfPreview(invoiceState.preview);
       invoiceState.invoice = blankInvoice();
       invoiceState.issued = null;
@@ -1679,7 +1739,7 @@ async function run(action, target) {
       setMessage('');
       break;
     case 'select-invoice': {
-      if (!confirmDiscard()) return false;
+      if (!await confirmDiscard()) return false;
       await refresh();
       const selected = invoiceState.invoices.find(item => item.invoice.id === target.dataset.id);
       if (!selected) throw new Error('Der Rechnungsentwurf wurde nicht gefunden.');
@@ -1761,7 +1821,10 @@ async function run(action, target) {
         if (!clubDates.isDate(date)) throw new Error('Geben Sie ein gültiges Zahlungsdatum an.');
         const total = invoiceAmounts.calculateInvoiceTotal(invoiceState.invoice.items).cents;
         const amountCents = invoicePayments.paymentState(total, invoiceState.payments, invoiceState.invoice.dueDate).remainingCents;
-        if (!window.confirm(`Den Restbetrag von ${invoiceAmounts.formatCents(amountCents)} am ${formatDate(date)} als bezahlt erfassen? Danach sind alle Zahlungseinträge endgültig gesperrt und können nicht mehr geändert oder gelöscht werden.`)) break;
+        if (!await window.confirmAction(`Den Restbetrag von ${invoiceAmounts.formatCents(amountCents)} am ${formatDate(date)} als bezahlt erfassen? Danach sind alle Zahlungseinträge endgültig gesperrt und können nicht mehr geändert oder gelöscht werden.`, {
+          confirmLabel: 'Als bezahlt erfassen',
+          destructive: true
+        })) break;
         payment = { date, amountCents };
       } else {
         payment = parsePaymentInput(invoiceState.paymentForm);
@@ -1800,7 +1863,10 @@ async function run(action, target) {
       break;
     }
     case 'delete-invoice-payment': {
-      if (!window.confirm('Diesen Zahlungseintrag löschen?')) break;
+      if (!await window.confirmAction('Diesen Zahlungseintrag löschen?', {
+        confirmLabel: 'Löschen',
+        destructive: true
+      })) break;
       const result = await window.club.deleteInvoicePayment(invoiceState.invoice.id,
         target.dataset.paymentId, invoiceState.revision, { folder: state.folder });
       invoiceState.payments = result.payments;
@@ -1954,7 +2020,9 @@ async function run(action, target) {
       const folderPath = target.dataset.path;
       const folder = state.dataFolders.find(item => item.path === folderPath);
       if (!folder) return;
-      if (!confirm(`Zielordner erneut verbinden: "${folder.name}"?\n\nSuchen Sie den Ordner an seinem neuen Speicherort.`)) return;
+      if (!await window.confirmAction(`Zielordner erneut verbinden: "${folder.name}"?\n\nSuchen Sie den Ordner an seinem neuen Speicherort.`, {
+        confirmLabel: 'Ordner erneut verbinden'
+      })) return;
       const result = await window.club.relinkFolder(folderPath);
       if (result) {
         adoptFolderRegistry(result);
@@ -1971,7 +2039,10 @@ async function run(action, target) {
       const message = isActive
         ? `Registrierung entfernen: "${folder.name}"?\n\nDie Registrierung wird entfernt, die Daten bleiben erhalten. Sie müssen einen anderen Ordner auswählen.`
         : `Registrierung entfernen: "${folder.name}"?\n\nDie Registrierung wird entfernt, die Daten bleiben erhalten.`;
-      if (!confirm(message)) return;
+      if (!await window.confirmAction(message, {
+        confirmLabel: 'Registrierung entfernen',
+        destructive: true
+      })) return;
       if (isActive && !await guardDraft('Entfernen des Datenordners')) return;
       const result = await window.club.unregisterFolder(folderPath);
       adoptFolderRegistry(result);
@@ -2007,7 +2078,10 @@ async function run(action, target) {
       break;
     }
     case 'reset-protocol-css':
-      if (!window.confirm('Die gemeinsame CSS-Datei dieses Datenordners zurücksetzen und künftig das Standardlayout verwenden?')) break;
+      if (!await window.confirmAction('Die gemeinsame CSS-Datei dieses Datenordners zurücksetzen und künftig das Standardlayout verwenden?', {
+        confirmLabel: 'Zurücksetzen',
+        destructive: true
+      })) break;
       await window.club.resetProtocolCss();
       state.protocolCss = null;
       setMessage('Die gemeinsame CSS-Datei wurde zurückgesetzt. Das Standardlayout wird verwendet.');
@@ -2021,7 +2095,10 @@ async function run(action, target) {
       break;
     }
     case 'reset-meeting-template':
-      if (!window.confirm('Die HTML-Vorlage für Sitzungsprotokolle dieses Datenordners zurücksetzen?')) break;
+      if (!await window.confirmAction('Die HTML-Vorlage für Sitzungsprotokolle dieses Datenordners zurücksetzen?', {
+        confirmLabel: 'Zurücksetzen',
+        destructive: true
+      })) break;
       await window.club.resetMeetingTemplate();
       state.meetingTemplate = null;
       setMessage('Die Standardvorlage für Sitzungsprotokolle wird verwendet.');
@@ -2032,7 +2109,10 @@ async function run(action, target) {
       break;
     }
     case 'reset-letter-template':
-      if (!window.confirm('Die HTML-Vorlage für Briefe dieses Datenordners zurücksetzen?')) break;
+      if (!await window.confirmAction('Die HTML-Vorlage für Briefe dieses Datenordners zurücksetzen?', {
+        confirmLabel: 'Zurücksetzen',
+        destructive: true
+      })) break;
       await window.club.resetLetterTemplate();
       letterState.template = null;
       setMessage('Die Standardvorlage für Briefe wird verwendet.');
@@ -2046,7 +2126,10 @@ async function run(action, target) {
       break;
     }
     case 'reset-invoice-template':
-      if (!window.confirm('Die HTML-Rechnungsvorlage dieses Datenordners zurücksetzen?')) break;
+      if (!await window.confirmAction('Die HTML-Rechnungsvorlage dieses Datenordners zurücksetzen?', {
+        confirmLabel: 'Zurücksetzen',
+        destructive: true
+      })) break;
       await window.club.resetInvoiceTemplate();
       invoiceState.template = null;
       setMessage('Die Standard-Rechnungsvorlage wird verwendet.');
@@ -2065,7 +2148,10 @@ async function run(action, target) {
       break;
     case 'reload-letter-placeholders': {
       if (letterState.placeholdersDirty &&
-          !window.confirm('Ungespeicherte Briefplatzhalter verwerfen und die Einstellungen aus dem Datenordner neu laden?')) break;
+          !await window.confirmAction('Ungespeicherte Briefplatzhalter verwerfen und die Einstellungen aus dem Datenordner neu laden?', {
+            confirmLabel: 'Verwerfen und neu laden',
+            destructive: true
+          })) break;
       const letterSettings = await window.club.getLetterSettings();
       letterState.placeholders = letterSettings.placeholders;
       letterState.placeholdersRevision = letterSettings.placeholdersRevision;
@@ -2088,13 +2174,16 @@ async function run(action, target) {
       break;
     }
     case 'remove-signature':
-      if (window.confirm('Diese Unterschrift aus den Einstellungen entfernen? Bestehende Briefe müssen vor dem Export angepasst werden.')) {
+      if (await window.confirmAction('Diese Unterschrift aus den Einstellungen entfernen? Bestehende Briefe müssen vor dem Export angepasst werden.', {
+        confirmLabel: 'Unterschrift entfernen',
+        destructive: true
+      })) {
         letterState.signatures = await window.club.removeSignature(target.dataset.id);
         setMessage('Unterschrift entfernt.');
       }
       break;
     case 'new-letter':
-      if (!confirmDiscard()) return;
+      if (!await confirmDiscard()) return;
       closePdfPreview(letterState.preview);
       letterState.letter = blankLetter();
       letterState.revision = null;
@@ -2103,7 +2192,7 @@ async function run(action, target) {
       setMessage('');
       break;
     case 'select-letter': {
-      if (!confirmDiscard()) return false;
+      if (!await confirmDiscard()) return false;
       await refresh();
       const selected = letterState.letters.find(item => item.letter.id === target.dataset.id);
       if (!selected) throw new Error('Der Brief ist auf dem Datenträger nicht mehr vorhanden.');
@@ -2131,7 +2220,7 @@ async function run(action, target) {
       await window.club.openLetterPdf(letterState.letter.id);
       break;
     case 'new':
-      if (!confirmDiscard()) return;
+      if (!await confirmDiscard()) return;
       closePdfPreview(state.preview);
       state.meeting = blankMeeting();
       state.revision = null;
@@ -2145,7 +2234,7 @@ async function run(action, target) {
     case 'select-task-meeting':
     case 'select-decision-meeting':
     case 'select-top-meeting': {
-      if (!confirmDiscard()) return false;
+      if (!await confirmDiscard()) return false;
       const jumping = action === 'jump-to-meeting-point';
       const previousRevision = jumping ? state.meetings.find(item => item.meeting.id === target.dataset.id)?.revision : null;
       if (!jumping && (action !== 'select' || state.view !== 'meetings')) closePdfPreview(state.preview);
@@ -2222,8 +2311,11 @@ async function run(action, target) {
       setMessage('Sitzung gespeichert.');
       break;
     case 'delete-meeting':
-      if (!meeting || state.revision === null || !confirmDiscard()) return false;
-      if (!window.confirm(`Sitzung "${meeting.title || 'Sitzung ohne Titel'}" und ihr gespeichertes PDF endgültig löschen?`)) break;
+      if (!meeting || state.revision === null || !await confirmDiscard()) return false;
+      if (!await window.confirmAction(`Sitzung "${meeting.title || 'Sitzung ohne Titel'}" und ihr gespeichertes PDF endgültig löschen?`, {
+        confirmLabel: 'Endgültig löschen',
+        destructive: true
+      })) break;
       await window.club.deleteMeeting(meeting.id, state.revision);
       expandedMeetingContents.delete(meeting.id);
       clearEditor();
@@ -2253,7 +2345,10 @@ async function run(action, target) {
     case 'remove-person': meeting.attendance.splice(i, 1); state.dirty = true; break;
     case 'add-point': meeting.points.push({ headline: '', type: 'discussion', details: '', tasks: [] }); state.dirty = true; break;
     case 'remove-point':
-      if (window.confirm('Diesen TOP und seine Aufgaben löschen?')) { meeting.points.splice(i, 1); state.dirty = true; }
+      if (await window.confirmAction('Diesen TOP und seine Aufgaben löschen?', {
+        confirmLabel: 'TOP löschen',
+        destructive: true
+      })) { meeting.points.splice(i, 1); state.dirty = true; }
       break;
     case 'move-up':
     case 'move-down':
@@ -2267,7 +2362,7 @@ async function run(action, target) {
 
 document.addEventListener('click', async event => {
   const target = event.target.closest('button');
-  if (!target || target.disabled || target.closest('.folder-switch-dialog')) return;
+  if (!target || target.disabled || target.closest('.folder-switch-dialog, .confirmation-dialog')) return;
   if (document.body.inert && target.closest('.list')) return;
   if (target.dataset.action === 'toggle-meeting-point') {
     if (document.body.inert) return;
@@ -2426,7 +2521,9 @@ app.addEventListener('change', async event => {
     return;
   }
   if (target.hasAttribute('data-meeting-read-only')) {
-    if (!target.checked && !window.confirm('Schreibschutz für dieses Protokoll wirklich aufheben?')) {
+    if (!target.checked && !await window.confirmAction('Schreibschutz für dieses Protokoll wirklich aufheben?', {
+      confirmLabel: 'Schreibschutz aufheben'
+    })) {
       target.checked = true;
       return;
     }
@@ -2665,14 +2762,29 @@ app.addEventListener('change', event => {
   refreshTopResults();
 });
 
-window.addEventListener('beforeunload', event => {
-  if (state.dirty || letterState.placeholdersDirty) { event.preventDefault(); event.returnValue = ''; }
+window.club.onPrepareClose(async () => {
+  let shouldClose = true;
+  if (state.dirty || letterState.placeholdersDirty) {
+    try {
+      shouldClose = await window.confirmAction('Ungespeicherte Änderungen verwerfen?', {
+        confirmLabel: 'Verwerfen',
+        destructive: true
+      });
+    } catch (error) {
+      setMessage(`Der Schließdialog konnte nicht angezeigt werden: ${error.message}`, true);
+      shouldClose = false;
+    }
+  }
+  window.club.respondToClose(shouldClose);
 });
 
 window.club.onPrepareUpdate(async () => {
-  if (!confirmDiscard()) return;
+  if (!await confirmDiscard()) return;
   if (letterState.placeholdersDirty &&
-      !window.confirm('Ungespeicherte Briefplatzhalter verwerfen und das Update fortsetzen?')) return;
+      !await window.confirmAction('Ungespeicherte Briefplatzhalter verwerfen und das Update fortsetzen?', {
+        confirmLabel: 'Verwerfen und fortfahren',
+        destructive: true
+      })) return;
   const wasDirty = state.dirty;
   const werePlaceholdersDirty = letterState.placeholdersDirty;
   state.dirty = false;
