@@ -24,6 +24,24 @@ function validateAddress(address) {
     (address.countryCode === undefined || (typeof address.countryCode === 'string' && /^[A-Z]{2}$/.test(address.countryCode)));
 }
 
+function validateCalendarSource(source) {
+  if (source === undefined) return;
+  const snapshot = source?.snapshot;
+  if (!source || typeof source !== 'object' || Array.isArray(source) ||
+      typeof source.sourceUrl !== 'string' || !source.sourceUrl ||
+      typeof source.eventId !== 'string' || !source.eventId ||
+      typeof source.uidless !== 'boolean' ||
+      !snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+      typeof snapshot.title !== 'string' ||
+      typeof snapshot.start !== 'string' ||
+      !Number.isFinite(Date.parse(snapshot.start)) ||
+      typeof snapshot.end !== 'string' ||
+      !Number.isFinite(Date.parse(snapshot.end)) ||
+      typeof snapshot.allDay !== 'boolean') {
+    throw new Error('Ungültige Kalenderverknüpfung.');
+  }
+}
+
 function validateInvoiceDraft(invoice) {
   if (!invoice || typeof invoice !== 'object' || Array.isArray(invoice) ||
       typeof invoice.id !== 'string' || !ID.test(invoice.id) ||
@@ -36,6 +54,7 @@ function validateInvoiceDraft(invoice) {
       !invoice.items.length) {
     throw new Error('Ungültige Rechnungsdaten.');
   }
+  validateCalendarSource(invoice.calendarSource);
   if (!invoice.invoiceDate) throw new Error('Geben Sie ein Rechnungsdatum an.');
   if (!invoice.dueDate) throw new Error('Geben Sie ein Fälligkeitsdatum an.');
   if (!invoice.recipient.name.trim()) throw new Error('Geben Sie einen Empfängername an.');

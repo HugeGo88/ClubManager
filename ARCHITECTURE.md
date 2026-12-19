@@ -127,6 +127,13 @@ settings.json in userData    user-selected data folder
   each day it covers. Enabling
   Rechnungen exposes Kalender as a submodule; disabling Rechnungen hides both
   Rechnung views and rejects navigation to them.
+- An available calendar event offers an explicit action to create an invoice
+  draft. It copies only the event title and service date or period; invoice date,
+  recipient, prices and tax are not inferred. The optional `calendarSource`
+  invoice field stores the source URL, event/occurrence ID, whether the event is
+  UID-less and an independent title/time snapshot. Duplicate warnings match the
+  same source and event identity. Later feed changes do not update saved drafts.
+  Drafts still use normal revision-checked invoice persistence.
 - Invoice drafts are folder-local records below `invoices/`. The existing
   revision-checked settings record in that directory stores issuer and bank
   details, optional club fields (board names, second account, register entry,

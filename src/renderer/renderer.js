@@ -244,6 +244,7 @@ function invoiceEditor(invoice) {
     : `${button('preview-invoice', 'HTML-Vorschau')}<button class="action" data-action="save-invoice">Rechnung speichern</button><button class="action primary" data-action="issue-invoice" ${state.dirty || !invoiceState.revision ? 'disabled' : ''}>Rechnung ausstellen</button>`;
   return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
     <div class="${issued ? 'form-row invoice-issued-actions' : 'row'}">${toolbar}</div></div>
+    ${invoice.calendarSource ? `<p class="muted" data-calendar-source>Entwurf aus Kalender: ${escape(invoice.calendarSource.snapshot.title)} · ${escape(formatCalendarEventTime(invoice.calendarSource.snapshot))}</p>` : ''}
     ${issued ? '<p class="muted">Rechnungsnummer und Rechnungsdaten bleiben unverändert. Eine Neugestaltung speichert eine weitere PDF-Revision.</p>' : ''}
     <div class="card"><h2>Empfänger</h2><div class="fields">
       <label>Name<input data-invoice-field="recipient.name" value="${escape(invoice.recipient.name)}" ${disabled}></label>
@@ -409,6 +410,73 @@ async function loadInvoiceSettings(folder = state.folder) {
   invoiceState.settingsRevision = loaded.revision;
   invoiceState.settingsDirty = false;
   invoiceState.template = template;
+}
+
+function calendarServiceDates(event) {
+  const start = event.allDay ? event.start.slice(0, 10) : calendarDateKey(new Date(event.start));
+  const endDate = event.allDay
+    ? new Date(`${event.end.slice(0, 10)}T00:00:00Z`)
+    : new Date(Date.parse(event.end) - 1);
+  if (event.allDay) endDate.setUTCDate(endDate.getUTCDate() - 1);
+  const end = event.allDay ? endDate.toISOString().slice(0, 10) : calendarDateKey(endDate);
+  return start === end
+    ? { serviceDate: start, servicePeriodStart: '', servicePeriodEnd: '' }
+    : { serviceDate: '', servicePeriodStart: start, servicePeriodEnd: end };
+}
+
+async function createInvoiceFromCalendar(event) {
+  const folder = state.folder;
+  const sourceUrl = calendarState.config?.url;
+  if (!folder || !state.modules.invoices || !sourceUrl) {
+    throw new Error('Der Kalender und das Rechnungsmodul müssen im aktiven Datenordner verfügbar sein.');
+  }
+  const currentConfig = await window.club.getCalendarConfig();
+  if (state.folder !== folder || currentConfig.url !== sourceUrl) {
+    throw new Error('Der aktive Datenordner oder die Kalenderquelle wurde geändert. Laden Sie den Kalender erneut.');
+  }
+  const invoices = await window.club.listInvoices();
+  if (state.folder !== folder) throw new Error('Der aktive Datenordner wurde geändert. Erstellen Sie den Entwurf erneut.');
+  const matching = invoices.filter(({ invoice }) => invoice.calendarSource?.sourceUrl === sourceUrl &&
+    invoice.calendarSource.eventId === event.id && invoice.calendarSource.uidless === Boolean(event.uidless));
+  if (matching.length) {
+    const existing = matching.map(({ invoice, issued }) =>
+      `- ${issued?.number || invoice.recipient.name || 'Rechnungsentwurf'} · ${formatCalendarEventTime(invoice.calendarSource.snapshot)}`
+    ).join('\n');
+    if (!window.confirm(`Für diesen Kalendertermin bestehen bereits verknüpfte Rechnungen:\n${existing}\n\nMöchten Sie einen weiteren Rechnungsentwurf erstellen?`)) {
+      return false;
+    }
+  }
+  await loadInvoiceSettings(folder);
+  if (state.folder !== folder) throw new Error('Der aktive Datenordner wurde geändert. Erstellen Sie den Entwurf erneut.');
+  const invoice = blankInvoice();
+  Object.assign(invoice, calendarServiceDates(event));
+  invoice.items[0].description = event.title;
+  invoice.calendarSource = {
+    sourceUrl,
+    eventId: event.id,
+    uidless: Boolean(event.uidless),
+    snapshot: {
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      allDay: Boolean(event.allDay)
+    }
+  };
+  closePdfPreview(invoiceState.preview);
+  invoiceState.invoice = invoice;
+  invoiceState.issued = null;
+  invoiceState.selectedPdfRevision = null;
+  invoiceState.priceInputs = ['0,00'];
+  invoiceState.payments = [];
+  invoiceState.paymentForm = { date: '', amount: '' };
+  invoiceState.paymentEdit = null;
+  invoiceState.revision = null;
+  state.view = 'invoices';
+  state.dirty = true;
+  setMessage('Kalendertermin übernommen. Ergänzen Sie Empfänger, Preis und weitere Rechnungsangaben.');
+  document.querySelectorAll('.calendar-event-dialog, .calendar-overflow-dialog').forEach(dialog => dialog.remove());
+  await refresh();
+  return true;
 }
 
 function calendarDateKey(date) {
@@ -1794,14 +1862,22 @@ async function run(action, target) {
       const dialog = document.createElement('dialog');
       dialog.className = 'calendar-event-dialog';
       dialog.setAttribute('data-calendar-event-dialog', '');
+      dialog.dataset.eventId = event.id;
+      dialog.dataset.eventUidless = String(Boolean(event.uidless));
       dialog.innerHTML = `<form method="dialog">
         <h2>${escape(event.title)}</h2>
         <dl><dt>Zeit</dt><dd>${escape(formatCalendarEventTime(event))}</dd>${location}${description}</dl>
-        <div class="row"><button type="submit" class="action primary" data-action="close-calendar-event">Schließen</button></div>
+        <div class="row"><button type="button" class="action primary" data-action="create-invoice-from-calendar" data-event-id="${escape(event.id)}" data-event-uidless="${Boolean(event.uidless)}">Rechnungsentwurf erstellen</button><button type="submit" class="action" data-action="close-calendar-event">Schließen</button></div>
       </form>`;
       document.body.append(dialog);
       dialog.showModal();
       break;
+    }
+    case 'create-invoice-from-calendar': {
+      const event = calendarState.events.find(item => item.id === target.dataset.eventId &&
+        Boolean(item.uidless) === (target.dataset.eventUidless === 'true'));
+      if (!event) throw new Error('Der ausgewählte Kalendertermin ist nicht mehr verfügbar.');
+      return createInvoiceFromCalendar(event);
     }
     case 'close-calendar-event':
       target.closest('[data-calendar-event-dialog]')?.remove();

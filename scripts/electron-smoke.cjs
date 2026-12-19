@@ -178,6 +178,9 @@ async function calendarSmoke(window, port) {
     const description = document.querySelector('[data-calendar-description]');
     if (!description || description.textContent !== 'Ordentliche Jahreshauptversammlung\\nWeitere Informationen') throw new Error('Calendar description line break was not preserved');
     if (getComputedStyle(description).whiteSpace !== 'pre-wrap') throw new Error('Calendar description line break was not displayed');
+    if (!document.querySelector('[data-action="create-invoice-from-calendar"]')) {
+      throw new Error('A calendar event must offer an explicit invoice draft action');
+    }
     await click('[data-calendar-event-dialog] [data-action="close-calendar-event"]');
     await waitFor(() => !document.querySelector('[data-calendar-event-dialog]'));
 
@@ -281,7 +284,7 @@ async function calendarSmoke(window, port) {
   }
 }
 
-async function invoiceDraftSmoke(window) {
+async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
   const folder = await window.webContents.executeJavaScript('window.club.getFolder()');
   const root = path.dirname(folder);
   const invalidInvoiceTemplateFile = path.join(root, 'invoice-template-invalid-smoke.html');
@@ -667,7 +670,169 @@ async function invoiceDraftSmoke(window) {
     return Array.from(pdf);
   })()`);
   assert.deepEqual(Buffer.from(downloaded), pdf, 'preview and download must use the issued PDF revision');
-  return { id: issuance.id, pdf, number: issuance.number };
+  const calendarInvoiceId = await window.webContents.executeJavaScript(`(async () => {
+    const RealDate = Date;
+    class FixedDate extends RealDate {
+      constructor(...args) {
+        super(...(args.length ? args : ['2026-11-21T12:00:00Z']));
+      }
+      static now() {
+        return new RealDate('2026-11-21T12:00:00Z').getTime();
+      }
+    }
+    window.Date = FixedDate;
+    let unexpectedConfirmation = '';
+    const waitFor = async test => {
+      for (let i = 0; i < 200; i++) {
+        const value = await test();
+        if (value) return value;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error('Timed out waiting for calendar invoice draft: ' + JSON.stringify({
+        error: document.querySelector('.notice.error')?.textContent || 'none',
+        dialogOpen: Boolean(document.querySelector('[data-calendar-event-dialog]')),
+        bodyInert: document.body.inert,
+        content: document.querySelector('.content')?.innerText.slice(0, 500),
+        confirmation: unexpectedConfirmation
+      }));
+    };
+    const folder = await window.club.getFolder();
+    const config = await window.club.getCalendarConfig();
+    await window.club.setCalendarConfig('http://127.0.0.1:${calendarPort}/invoice-source.ics', {
+      folder, revision: config.revision
+    });
+    document.querySelector('[data-view="calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    document.querySelector('[data-action="calendar-today"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    const event = await waitFor(() => [...document.querySelectorAll('.calendar-grid-event')]
+      .find(button => button.dataset.eventTitle === 'Vereinsfest' && button.dataset.startDate === '2026-11-27'));
+    event.click();
+    const dialog = await waitFor(() => document.querySelector('[data-calendar-event-dialog]'));
+    const create = dialog.querySelector('[data-action="create-invoice-from-calendar"]');
+    if (!create) throw new Error('The calendar detail must offer an explicit draft action');
+    const originalConfirm = window.confirm;
+    window.confirm = message => { unexpectedConfirmation = message; return true; };
+    create.click();
+    await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
+    window.confirm = originalConfirm;
+    if (unexpectedConfirmation) throw new Error('An unexpected duplicate prompt was shown: ' + unexpectedConfirmation);
+    const read = selector => document.querySelector(selector)?.value;
+    if (read('[data-invoice-field="invoiceDate"]') !== '2026-11-21' ||
+        read('[data-invoice-field="serviceDate"]') !== '' ||
+        read('[data-invoice-field="servicePeriodStart"]') !== '2026-11-27' ||
+        read('[data-invoice-field="servicePeriodEnd"]') !== '2026-11-28' ||
+        read('[data-invoice-item-field="description"]') !== 'Vereinsfest' ||
+        read('[data-invoice-field="recipient.name"]') !== '' ||
+        read('[data-invoice-item-field="unitPriceEuro"]') !== '0,00') {
+      throw new Error('A calendar draft must copy event title and service period without guessing invoice date, recipient or price');
+    }
+    const setInput = (selector, value) => {
+      const input = document.querySelector(selector);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setInput('[data-invoice-field="recipient.name"]', 'Kalenderkunde');
+    setInput('[data-invoice-field="recipient.street"]', 'Kalenderweg 1');
+    setInput('[data-invoice-field="recipient.postalCode"]', '12345');
+    setInput('[data-invoice-field="recipient.city"]', 'Musterstadt');
+    setInput('[data-invoice-item-field="unitPriceEuro"]', '25,00');
+    document.querySelector('[data-action="save-invoice"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.status')?.textContent === 'Gespeichert');
+    const record = (await window.club.listInvoices()).find(item =>
+      item.invoice.calendarSource?.sourceUrl === 'http://127.0.0.1:${calendarPort}/invoice-source.ics');
+    if (!record || record.invoice.calendarSource.eventId !== 'calendar-series@2026-11-27T00:00:00.000Z' ||
+        record.invoice.calendarSource.uidless ||
+        JSON.stringify(record.invoice.calendarSource.snapshot) !== JSON.stringify({
+          title: 'Vereinsfest',
+          start: '2026-11-27T00:00:00.000Z',
+          end: '2026-11-29T00:00:00.000Z',
+          allDay: true
+        })) {
+      throw new Error('A saved calendar draft must retain the exact recurring instance and an independent source snapshot');
+    }
+    try {
+      await window.club.saveInvoice({
+        ...record.invoice,
+        calendarSource: { ...record.invoice.calendarSource, eventId: '' }
+      }, record.revision, { folder });
+      throw new Error('An invalid calendar source must not be persisted');
+    } catch (error) {
+      if (!error.message.includes('Ungültige Kalenderverknüpfung')) throw error;
+    }
+    document.querySelector('[data-view="calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    const sameOccurrence = await waitFor(() => [...document.querySelectorAll('.calendar-grid-event')]
+      .find(button => button.dataset.eventTitle === 'Vereinsfest' && button.dataset.startDate === '2026-11-27'));
+    sameOccurrence.click();
+    const duplicateDialog = await waitFor(() => document.querySelector('[data-calendar-event-dialog]'));
+    let duplicatePrompt = '';
+    window.confirm = message => { duplicatePrompt = message; return false; };
+    duplicateDialog.querySelector('[data-action="create-invoice-from-calendar"]').click();
+    await waitFor(() => !document.body.inert);
+    if (!duplicatePrompt.includes('Kalenderkunde') ||
+        (await window.club.listInvoices()).filter(item => item.invoice.calendarSource?.eventId === record.invoice.calendarSource.eventId).length !== 1) {
+      throw new Error('Existing linked invoices must be shown before a duplicate draft is cancelled');
+    }
+    window.confirm = () => true;
+    duplicateDialog.querySelector('[data-action="create-invoice-from-calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
+    document.querySelector('[data-action="select-invoice"][data-id="' + record.invoice.id + '"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
+    window.confirm = originalConfirm;
+    document.querySelector('[data-view="calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    const uidlessEvent = await waitFor(() => [...document.querySelectorAll('.calendar-grid-event')]
+      .find(button => button.dataset.eventTitle === 'Termin ohne UID'));
+    uidlessEvent.click();
+    const uidlessDialog = await waitFor(() => document.querySelector('[data-calendar-event-dialog]'));
+    uidlessDialog.querySelector('[data-action="create-invoice-from-calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('[data-calendar-source]'));
+    if (read('[data-invoice-field="serviceDate"]') !== '2026-11-25' ||
+        read('[data-invoice-field="servicePeriodStart"]') !== '' ||
+        read('[data-invoice-field="servicePeriodEnd"]') !== '') {
+      throw new Error('A single-day calendar event must populate only the invoice service date');
+    }
+    setInput('[data-invoice-field="recipient.name"]', 'UID-loser Kunde');
+    setInput('[data-invoice-field="recipient.street"]', 'Kalenderweg 2');
+    setInput('[data-invoice-field="recipient.postalCode"]', '12345');
+    setInput('[data-invoice-field="recipient.city"]', 'Musterstadt');
+    setInput('[data-invoice-item-field="unitPriceEuro"]', '10,00');
+    document.querySelector('[data-action="save-invoice"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.status')?.textContent === 'Gespeichert');
+    const uidlessRecord = (await window.club.listInvoices()).find(item =>
+      item.invoice.calendarSource?.snapshot.title === 'Termin ohne UID');
+    if (!uidlessRecord?.invoice.calendarSource.uidless ||
+        !uidlessRecord.invoice.calendarSource.eventId.startsWith('uidless:')) {
+      throw new Error('UID-less event identity must remain explicitly qualified and source snapshots are retained');
+    }
+    return record.invoice.id;
+  })()`);
+  setInvoiceFeed('changed');
+  await window.webContents.executeJavaScript(`(async () => {
+    const waitFor = async test => {
+      for (let i = 0; i < 200; i++) {
+        const value = await test();
+        if (value) return value;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error('Timed out waiting for changed calendar feed');
+    };
+    document.querySelector('[data-view="calendar"]').click();
+    await waitFor(() => !document.body.inert && document.querySelector('.calendar-grid'));
+    document.querySelector('[data-action="calendar-refresh"]').click();
+    await waitFor(() => !document.body.inert &&
+      [...document.querySelectorAll('.calendar-grid-event')].some(event => event.dataset.eventTitle === 'Vereinsfest geändert'));
+    const record = (await window.club.listInvoices()).find(item => item.invoice.id === '${calendarInvoiceId}');
+    if (record?.invoice.calendarSource?.snapshot.title !== 'Vereinsfest' ||
+        record.invoice.calendarSource.snapshot.start !== '2026-11-27T00:00:00.000Z' ||
+        record.invoice.items[0].description !== 'Vereinsfest' ||
+        record.invoice.servicePeriodStart !== '2026-11-27' ||
+        record.invoice.servicePeriodEnd !== '2026-11-28') {
+      throw new Error('Later changes to the calendar feed must not alter an existing invoice draft or its source snapshot');
+    }
+  })()`);
+  return { id: issuance.id, pdf, number: issuance.number, calendarInvoiceId };
 }
 
 async function invoicePaymentSmoke(window) {
@@ -1189,6 +1354,7 @@ async function main() {
   let selectedDataFolder = data;
   let calendarAvailable = true;
   let retentionFeed = 'full';
+  let invoiceCalendarFeed = 'original';
   const anonymousEvent = ['BEGIN:VEVENT', 'DTSTART;VALUE=DATE:20261125',
     'DTEND;VALUE=DATE:20261130', 'SUMMARY:Retained 1', 'LOCATION:Clubhaus', 'END:VEVENT'];
   const anonymousId = require('../src/main/calendar').parseIcs(
@@ -1224,6 +1390,18 @@ async function main() {
     }
     if (request.url === '/b.ics') {
       response.end('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART:20261121T100000Z\r\nSUMMARY:Schnell\r\nEND:VEVENT\r\nEND:VCALENDAR');
+      return;
+    }
+    if (request.url === '/invoice-source.ics') {
+      const event = invoiceCalendarFeed === 'original'
+        ? ['UID:calendar-series', 'DTSTART;VALUE=DATE:20261127', 'DTEND;VALUE=DATE:20261129',
+          'RRULE:FREQ=DAILY;COUNT=3', 'SUMMARY:Vereinsfest']
+        : ['UID:calendar-series', 'DTSTART;VALUE=DATE:20261128', 'DTEND;VALUE=DATE:20261130',
+          'RRULE:FREQ=DAILY;COUNT=3', 'SUMMARY:Vereinsfest geändert'];
+      response.end(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', ...event, 'END:VEVENT',
+        'BEGIN:VEVENT', 'DTSTART;VALUE=DATE:20261125', 'DTEND;VALUE=DATE:20261126',
+        `SUMMARY:${invoiceCalendarFeed === 'original' ? 'Termin ohne UID' : 'Termin ohne UID geändert'}`,
+        'END:VEVENT', 'END:VCALENDAR'].join('\r\n'));
       return;
     }
     response.end([
@@ -1409,14 +1587,15 @@ async function main() {
     assert.equal(await appWindow.webContents.executeJavaScript('document.hasFocus()'), true,
       'The smoke app window must have document focus');
   }
-  async function runFolderRecoverySmoke(appWindow, mode = '', invoiceId = '') {
+  async function runFolderRecoverySmoke(appWindow, mode = '', invoiceId = '', calendarInvoiceId = '') {
     const output = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [path.join(__dirname, 'electron-folder-recovery-smoke.cjs')], {
         env: {
           ...process.env,
           CLUBMANAGER_SMOKE_ROOT: root,
           CLUBMANAGER_RECOVERY_MODE: mode,
-          CLUBMANAGER_INVOICE_ID: invoiceId
+          CLUBMANAGER_INVOICE_ID: invoiceId,
+          CLUBMANAGER_CALENDAR_INVOICE_ID: calendarInvoiceId
         },
         stdio: ['ignore', 'pipe', 'pipe']
       });
@@ -4077,10 +4256,10 @@ async function main() {
         ]);
         assert.equal(folderSettings.activeFolder, data);
         await calendarSmoke(window, calendarPort);
-        const invoiceDownload = await invoiceDraftSmoke(window);
+        const invoiceDownload = await invoiceDraftSmoke(window, calendarPort, feed => { invoiceCalendarFeed = feed; });
         assert.deepEqual(await fs.readFile(invoiceDownloadPath), invoiceDownload.pdf);
         assert.equal(invoiceSaveDialogOptions.defaultPath, `${invoiceDownload.number}.pdf`);
-        await runFolderRecoverySmoke(window, 'invoice-restart-check', invoiceDownload.id);
+        await runFolderRecoverySmoke(window, 'invoice-restart-check', invoiceDownload.id, invoiceDownload.calendarInvoiceId);
         await calendarCacheSmoke(window, calendarPort, available => { calendarAvailable = available; });
         await calendarRetentionSmoke(window, calendarPort, mode => { retentionFeed = mode; });
         await previewSelectionSmoke(window);

@@ -140,6 +140,7 @@ async function invoiceRestartScenario(root) {
   const folder = path.join(root, 'data');
   const userData = path.join(root, 'settings');
   const invoiceId = process.env.CLUBMANAGER_INVOICE_ID;
+  const calendarInvoiceId = process.env.CLUBMANAGER_CALENDAR_INVOICE_ID;
   if (!invoiceId) throw new Error('CLUBMANAGER_INVOICE_ID is required.');
   app.setVersion(require('../package.json').version);
   app.setPath('userData', userData);
@@ -218,8 +219,24 @@ async function invoiceRestartScenario(root) {
           if (!error.message.includes('endgültig gesperrt')) throw error;
         }
       }
+      if (${JSON.stringify(calendarInvoiceId || '')}) {
+        const calendarDraftId = ${JSON.stringify(calendarInvoiceId || '')};
+        const calendarRecord = (await window.club.listInvoices()).find(item => item.invoice.id === calendarDraftId);
+        if (!calendarRecord || calendarRecord.issued ||
+            calendarRecord.invoice.calendarSource?.eventId !== 'calendar-series@2026-11-27T00:00:00.000Z' ||
+            calendarRecord.invoice.calendarSource.snapshot.title !== 'Vereinsfest' ||
+            calendarRecord.invoice.servicePeriodStart !== '2026-11-27' ||
+            calendarRecord.invoice.servicePeriodEnd !== '2026-11-28') {
+          throw new Error('The saved calendar link and snapshot must survive a new app process');
+        }
+        document.querySelector('[data-action="select-invoice"][data-id="' + calendarDraftId + '"]').click();
+        await waitFor(() => document.querySelector('[data-calendar-source]'));
+        if (!document.querySelector('[data-calendar-source]').textContent.includes('Vereinsfest')) {
+          throw new Error('The restarted invoice editor must identify its calendar source');
+        }
+      }
     })()`);
-    console.log('Electron invoice restart smoke test passed: issued data, both PDF revisions, preview and locked payments survive a new app process.');
+    console.log('Electron invoice restart smoke test passed: issued data, calendar draft provenance, PDF revisions, preview and locked payments survive a new app process.');
   } finally {
     clearTimeout(timeout);
     app.quit();

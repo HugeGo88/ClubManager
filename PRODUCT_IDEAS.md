@@ -148,6 +148,9 @@ items are still open, partially implemented, or ongoing design goals.
 - [x] Retain recurring calendar occurrences, including shortened series and
   explicit exclusions and cancellations (#33, #36).
 - [x] Provide an invoice module for creating and managing invoice drafts (#40).
+- [x] Create an invoice draft explicitly from a calendar event, retaining its
+  source/occurrence identity and snapshot without inferring recipient or prices
+  (#45).
 - [x] Use a master-detail view: show a list of invoices and display the selected
   invoice's details alongside or in a detail pane, with the recipient name and
   optional company in the list (#40).
