@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.1.18",
+    "date": "2026-12-19",
+    "sections": [
+      {
+        "title": "Allgemein",
+        "changes": [
+          "Das App-Symbol vereint die farbigen Symbole für Sitzungen, Mitglieder, Rechnungen und Briefe in einem übersichtlichen Raster."
+        ]
+      },
+      {
+        "title": "Sitzungen",
+        "changes": [
+          "Ein Inhaltsverzeichnis unter jeder Sitzung zeigt deren TOPs und führt direkt zum ausgewählten TOP. Bei Bedarf wird er aufgeklappt.",
+          "Der Pfeil neben der Sitzung klappt nur das Inhaltsverzeichnis auf oder zu; die Sitzungs-Schaltfläche öffnet die Sitzung."
+        ]
+      },
+      {
+        "title": "Rechnungen",
+        "changes": [
+          "Der Pfeil neben Rechnungen klappt nur den Kalender-Unterpunkt auf oder zu; die Rechnungs-Schaltfläche öffnet das Modul."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.17",
     "date": "2026-12-18",
     "sections": [
