@@ -1,26 +1,25 @@
 [
   {
-    "version": "0.1.18",
-    "date": "2026-12-19",
+    "version": "0.1.19",
+    "date": "2026-12-22",
     "sections": [
       {
         "title": "Allgemein",
         "changes": [
-          "Das App-Symbol vereint die farbigen Symbole für Sitzungen, Mitglieder, Rechnungen und Briefe in einem übersichtlichen Raster.",
           "Bestätigungsdialoge sind vollständig deutsch beschriftet und benennen die jeweilige Aktion."
         ]
       },
       {
         "title": "Sitzungen",
         "changes": [
-          "Ein Inhaltsverzeichnis unter jeder Sitzung zeigt deren TOPs und führt direkt zum ausgewählten TOP. Bei Bedarf wird er aufgeklappt.",
-          "Der Pfeil neben der Sitzung klappt nur das Inhaltsverzeichnis auf oder zu; die Sitzungs-Schaltfläche öffnet die Sitzung."
+          "Die Anwesenheit lässt sich in drei Statusgruppen bearbeiten. Namen werden als einzelne Pillen angezeigt und können zwischen den Gruppen verschoben werden.",
+          "Im Protokoll-PDF erscheinen Verantwortliche, Fälligkeitsdatum und Erledigt-Status von Aufgaben als farbige Pillen mit Symbolen."
         ]
       },
       {
         "title": "Rechnungen",
         "changes": [
-          "Der Pfeil neben Rechnungen klappt nur den Kalender-Unterpunkt auf oder zu; die Rechnungs-Schaltfläche öffnet das Modul."
+          "Aus Kalenderereignissen lassen sich Rechnungsentwürfe erstellen; passende Angaben aus der Ereignisbeschreibung werden automatisch übernommen."
         ]
       }
     ]
