@@ -189,14 +189,17 @@ button:disabled { opacity: .45; cursor: default; }
 .meeting-actions > .export-option { flex-basis: 190px; }
 .form-check > input[type=checkbox] { display: block; width: var(--control-height); height: var(--control-height); margin: 5px 0 0; cursor: inherit; }
 .folder-name-row { margin-top: 12px; }
-.attendance-table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; margin-top: 12px; }
-.attendance-table th { padding: 4px 8px 6px 0; color: #4a586b; font-size: 13px; border-bottom: 1px solid #e1e6ed; }
-.attendance-table td { padding: 5px 8px 5px 0; vertical-align: middle; }
-.attendance-table th:last-child, .attendance-table td:last-child { padding-right: 0; }
-.attendance-table input, .attendance-table select { margin-top: 0; }
-.attendance-col-status { width: 180px; }
-.attendance-col-action { width: 36px; }
-.attendance-footer { margin-top: 12px; }
+.attendance-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.attendance-group { min-width: 0; margin: 0; padding: 10px; border: 1px solid #ccd6e2; border-radius: 8px; }
+.attendance-group legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.attendance-group[data-attendance-drop] { border-color: #3465a4; background: #eaf2fe; }
+.attendance-row { display: flex; align-items: flex-start; gap: 8px; }
+.attendance-names:not([hidden]) { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+.attendance-group [data-attendance-edit] { flex: none; max-width: 50%; overflow-wrap: anywhere; }
+.attendance-group [data-attendance-input] { margin: 0; resize: vertical; }
+.attendance-group [data-attendance-input][hidden] { display: none; }
+.attendance-status-menu { position: fixed; inset: auto; margin: 4px 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; padding: 6px; border: 1px solid #ccd6e2; border-radius: 8px; box-shadow: 0 4px 16px #18283a40; }
+.attendance-status-menu:popover-open { display: grid; gap: 4px; }
 .meeting-task-row { container-type: inline-size; border-top: 1px solid #e1e6ed; margin-top: 12px; padding-top: 12px; }
 .meeting-task-description { margin: 0 0 10px; }
 .meeting-task-description textarea { field-sizing: content; min-height: calc(3lh + 20px); resize: none; }
@@ -259,9 +262,11 @@ button:disabled { opacity: .45; cursor: default; }
 .top-details-toggle:focus-visible { outline: 2px solid #2867c7; outline-offset: 2px; }
 .top-details-row td { background: #f7faff; }
 .top-details-content { white-space: pre-wrap; }
-.decision-result { display: inline-block; border-radius: 999px; padding: 4px 10px; background: #fff0cf; color: #724316; }
-.decision-result[data-result="unanimous_accepted"] { background: #d9f3e3; color: #125c36; }
-.decision-result[data-result="unanimous_rejected"] { background: #fde1e1; color: #8d2028; }
+.decision-result, .attendance-pill { display: inline-block; border-radius: 999px; padding: 4px 10px; background: #fff0cf; color: #724316; }
+.attendance-pill { max-width: 100%; border: 0; overflow-wrap: anywhere; white-space: pre-wrap; font: inherit; }
+button.attendance-pill { cursor: grab; }
+.decision-result[data-result="unanimous_accepted"], [data-attendance-group="attending"] .attendance-pill { background: #d9f3e3; color: #125c36; }
+.decision-result[data-result="unanimous_rejected"], [data-attendance-group="unexcused"] .attendance-pill { background: #fde1e1; color: #8d2028; }
 .statistics-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
 .statistics-summary .card { margin: 0; }
 .statistics-summary h2 { margin: 0 0 8px; color: #667487; }

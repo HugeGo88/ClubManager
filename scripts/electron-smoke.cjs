@@ -2076,13 +2076,96 @@ async function main() {
             throw new Error('Declining to discard must preserve the meeting');
           }
           setInput('[data-field="date"]', clubDates.localDate());
-          await click('[data-action="add-person"]');
-          await waitFor(() => document.querySelector('[data-person="0"][data-field="name"]'));
-          setInput('[data-person="0"][data-field="name"]', 'Alex Beispiel');
-          await click('[data-action="add-person"]');
-          await waitFor(() => document.querySelector('[data-person="1"][data-field="name"]'));
-          setInput('[data-person="1"][data-field="name"]', 'Sam Beispiel');
-          setInput('[data-person="1"][data-field="status"]', 'excused');
+          const attendanceGroup = status => document.querySelector('[data-attendance-group="' + status + '"]');
+          const pills = status => [...attendanceGroup(status).querySelectorAll('[data-attendance-pill]')];
+          const names = status => pills(status).map(pill => pill.textContent.trim()).join('|');
+          const visibleAttendanceInputs = () => [...document.querySelectorAll('[data-attendance-input]')]
+            .filter(input => input.checkVisibility({ visibilityProperty: true }))
+            .map(input => input.closest('[data-attendance-group]').dataset.attendanceGroup).join('|');
+          const initialAttendanceInputs = visibleAttendanceInputs();
+          if (initialAttendanceInputs) throw new Error('Attendance text fields are visible before editing: ' + initialAttendanceInputs);
+          const editAttendance = (status, value) => {
+            const group = attendanceGroup(status);
+            const editButton = group.querySelector('[data-attendance-edit]');
+            editButton.click();
+            const input = group.querySelector('[data-attendance-input]');
+            if (document.activeElement !== input || visibleAttendanceInputs() !== status || editButton.checkVisibility() ||
+                group.querySelector('[data-attendance-names]').checkVisibility({ visibilityProperty: true })) {
+              throw new Error('Editing attendance must focus the selected text field and hide its edit button and pills');
+            }
+            if (value !== undefined) input.value = value;
+            return input;
+          };
+          const attendanceKey = (input, key) =>
+            input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          const attendanceGroups = [...document.querySelectorAll('[data-attendance-group]')];
+          const attendanceOptions = attendanceGroups.map(group => group.querySelector('legend').textContent);
+          const attendanceBounds = attendanceGroups.map(group => group.getBoundingClientRect());
+          if (attendanceBounds.some((bounds, index) => index > 0 &&
+              (bounds.left !== attendanceBounds[0].left || bounds.top < attendanceBounds[index - 1].bottom))) {
+            throw new Error('Attendance categories must be stacked vertically');
+          }
+          if (!document.querySelector('#attendance-help')?.textContent.includes('Semikolon (;)')) {
+            throw new Error('Attendance must explain how to separate names');
+          }
+          editAttendance('attending', ' Alex Beispiel ;; Alex Beispiel; "Gäste; Vorstand" ');
+          document.querySelector('[data-field="title"]').focus();
+          if (visibleAttendanceInputs() || names('attending') !== 'Alex Beispiel|Alex Beispiel|Gäste; Vorstand') {
+            throw new Error('Leaving the input must show trimmed, individual pills without empty names');
+          }
+          const reopenedAttendance = editAttendance('attending');
+          if (reopenedAttendance.value !== 'Alex Beispiel; Alex Beispiel; "Gäste; Vorstand"') {
+            throw new Error('Opening the field again must preserve the quoted name');
+          }
+          reopenedAttendance.value = 'Nicht übernehmen';
+          attendanceKey(reopenedAttendance, 'Escape');
+          if (visibleAttendanceInputs() || names('attending') !== 'Alex Beispiel|Alex Beispiel|Gäste; Vorstand') {
+            throw new Error('Escape must hide the text field and discard just the text edit');
+          }
+          attendanceKey(editAttendance('excused', 'Sam Beispiel'), 'Enter');
+          if (visibleAttendanceInputs() || names('excused') !== 'Sam Beispiel') {
+            throw new Error('Enter must hide the text field and commit the edited category');
+          }
+          const transfer = new DataTransfer();
+          const dragAttendance = (element, type) =>
+            element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+          const pill = pills('attending')[1];
+          if (getComputedStyle(pill).borderRadius !== '999px') throw new Error('Attendance names must display as pills');
+          dragAttendance(pill, 'dragstart');
+          if (dragAttendance(attendanceGroup('excused'), 'dragover')) throw new Error('An attendance category must accept a pill dragged from another category');
+          dragAttendance(attendanceGroup('excused'), 'drop');
+          if (names('attending') !== 'Alex Beispiel|Gäste; Vorstand' || names('excused') !== 'Sam Beispiel|Alex Beispiel') {
+            throw new Error('Dragging a duplicate must move only that pill to the end of the destination');
+          }
+          pills('attending')[1].click();
+          const moveToUnexcused = document.querySelector('[popover]:popover-open [data-attendance-move="unexcused"]');
+          if (!moveToUnexcused || !moveToUnexcused.closest('[popover]').contains(document.activeElement)) {
+            throw new Error('Activating a pill must open its status menu and move focus into it');
+          }
+          moveToUnexcused.click();
+          if (names('unexcused') !== 'Gäste; Vorstand' || names('attending') !== 'Alex Beispiel' ||
+              document.activeElement !== pills('unexcused')[0]) {
+            throw new Error('The status menu must move the pill to the empty category and keep it focused');
+          }
+          for (const [status, color] of [
+            ['attending', 'rgb(217, 243, 227)'],
+            ['excused', 'rgb(255, 240, 207)'],
+            ['unexcused', 'rgb(253, 225, 225)']
+          ]) {
+            const group = attendanceGroup(status);
+            const statusPills = pills(status);
+            const groupStyle = getComputedStyle(group);
+            const contentRight = group.getBoundingClientRect().right - parseFloat(groupStyle.paddingRight) - parseFloat(groupStyle.borderRightWidth);
+            const editButton = group.querySelector('[data-attendance-edit]').getBoundingClientRect();
+            const firstPill = statusPills[0].getBoundingClientRect();
+            if (editButton.height === 0 || Math.abs(firstPill.top - editButton.top) > 1 ||
+                firstPill.right > editButton.left || Math.abs(editButton.right - contentRight) > 1) {
+              throw new Error('Attendance pills must start at the top left beside the edit button: ' + status);
+            }
+            if (statusPills.some(pill => getComputedStyle(pill).backgroundColor !== color)) {
+              throw new Error('Attendance pills must take the color of their current status: ' + status);
+            }
+          }
           setInput('[data-point="0"][data-field="headline"]', 'Kommende Veranstaltung');
           setInput('[data-point="0"][data-field="responsible"]', 'TOP Leitung & Team');
           setInput('[data-point="1"][data-field="headline"]', 'Budget');
@@ -2169,9 +2252,8 @@ async function main() {
             throw new Error('A short task description must return to its three-line height');
           }
           setInput('[data-point="0"][data-task="0"][data-field="responsible"]', 'Alex Beispiel');
-          const trashIcon = checkTrashButton('remove-person', 'Person entfernen');
-          if (checkTrashButton('remove-task', 'Aufgabe entfernen') !== trashIcon ||
-              checkTrashButton('remove-point', 'TOP löschen') !== trashIcon) {
+          const trashIcon = checkTrashButton('remove-task', 'Aufgabe entfernen');
+          if (checkTrashButton('remove-point', 'TOP löschen') !== trashIcon) {
             throw new Error('Meeting remove actions must share one trash icon');
           }
           for (let index = 1; index <= 8; index++) {
@@ -2210,7 +2292,6 @@ async function main() {
             return { text: label.textContent, visible: getComputedStyle(label).visibility === 'visible' &&
               labelRect.width > 0 && labelRect.left >= iconRect.right && labelRect.right <= buttonRect.right };
           });
-          const attendanceOptions = [...document.querySelector('[data-person="0"][data-field="status"]').options].map(option => option.textContent);
           const typeOptions = [...document.querySelector('[data-point="0"][data-field="type"]').options].map(option => option.textContent);
           const editor = document.querySelector('[data-markdown-editor="0"] .cm-content');
           await waitFor(() => editor.querySelector('.markdown-strong'));
@@ -2540,6 +2621,12 @@ async function main() {
         const jsonFile = files.find(file => file.endsWith('.json'));
         assert.ok(jsonFile);
         const saved = JSON.parse(await fs.readFile(path.join(meetingsDir, jsonFile), 'utf8'));
+        assert.deepEqual(saved.meeting.attendance, [
+          { name: 'Alex Beispiel', status: 'attending' },
+          { name: 'Sam Beispiel', status: 'excused' },
+          { name: 'Alex Beispiel', status: 'excused' },
+          { name: 'Gäste; Vorstand', status: 'unexcused' }
+        ]);
         assert.equal(saved.meeting.title, 'Beispiel: Vorstandssitzung aktualisiert');
         assert.equal(saved.meeting.chair, 'Alex & Sam');
         assert.equal(saved.meeting.points[0].headline, 'Budget');
@@ -2554,6 +2641,8 @@ async function main() {
         const pdf = await fs.readFile(path.join(meetingsDir, 'protocols', `${saved.meeting.id}.pdf`));
         assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
         assert.match(pdfDocuments[0], /<p class="chair">Sitzungsleitung: Alex &amp; Sam<\/p>/);
+        assert.match(pdfDocuments[0], /<strong>Entschuldigt abwesend:<\/strong> Sam Beispiel, Alex Beispiel/);
+        assert.match(pdfDocuments[0], /<strong>Unentschuldigt abwesend:<\/strong> Gäste; Vorstand/);
         assert.deepEqual(pdfColors, ['rgb(9, 8, 7)']);
         assert.deepEqual(pdfPointHeadings, [['1. Budget', '2. Kommende Veranstaltung (TOP Leitung & Team)']]);
         assert.deepEqual(pdfVoteResults, [['Abstimmung: Angenommen mit 5 Ja-Stimmen, 1 Gegenstimmen, 0 Enthaltungen']]);
@@ -3282,7 +3371,8 @@ async function main() {
           document.querySelector('[data-meeting-read-only]').click();
           if (!document.querySelector('[data-field="title"]').disabled ||
               !document.querySelector('[data-field="chair"]').disabled ||
-              !document.querySelector('[data-person="0"][data-field="name"]').disabled ||
+              document.querySelector('[data-attendance-edit], [data-attendance-pill][draggable="true"]') ||
+              !document.querySelector('[data-attendance-names]')?.textContent.includes('Alex Beispiel') ||
               !document.querySelector('[data-point="0"][data-vote-result]').disabled ||
               !document.querySelector('[data-action="add-point"]').disabled ||
               !document.querySelector('[data-point="1"][data-task="0"][data-field="description"]').disabled ||

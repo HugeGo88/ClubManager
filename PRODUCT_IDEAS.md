@@ -111,7 +111,9 @@ items are still open, partially implemented, or ongoing design goals.
 - [x] List all TOPs across saved protocols with full-text search and filters for
   TOP type and protocol.
 - [x] Record attendance for each meeting, distinguishing attendees, people absent
-  with an excuse, and people absent without an excuse.
+  with an excuse, and people absent without an excuse. Edit semicolon-separated
+  names per status and move individual status-colored pills by drag and drop or
+  the status menu.
 - [x] Record an optional meeting chair and recorder and include them in the protocol.
 - [x] Generate a meeting protocol PDF and store it in `meetings/protocols`.
 - [x] Delete a saved meeting and its exported PDF from the editor.

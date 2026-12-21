@@ -476,7 +476,13 @@ remain separate operational steps.
   moving between an editor and Settings retains the editor.
 - The meeting editor works on a clone of the selected saved record, tracks a
   revision and dirty flag, and requires a save before exporting. A generated PDF
-  is a snapshot, not automatically updated when the meeting changes. A
+  is a snapshot, not automatically updated when the meeting changes. The
+  attendance editor groups the existing draft entries by status in one column.
+  Each group shows a semicolon-separated text field only during editing and
+  status-colored pills otherwise; a quoted field preserves semicolons within a
+  name. Dragging a pill and using its status menu both append the selected entry
+  to the destination group. The JSON format and PDF grouping are unchanged;
+  read-only meetings display noninteractive pills. A
   TOP's collapsed state is tracked by draft object identity only, independent of
   its position and the saved data. The header remains interactive in read-only
   mode; reordering is disabled. The drag handle shows an insertion marker,

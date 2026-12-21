@@ -42,6 +42,7 @@ let previewResize = null;
 const collapsedMeetingPoints = new WeakSet();
 const expandedMeetingContents = new Set();
 let meetingPointDrag = null;
+let attendanceDrag = null;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -914,6 +915,45 @@ function decisionFields(point, i) {
   </div>`;
 }
 
+function attendanceEntries(meeting, status) {
+  return meeting.attendance.filter(person => person.status === status);
+}
+
+function attendanceText(entries) {
+  return entries.map(({ name }) => /[;"]/.test(name) || name !== name.trim()
+    ? `"${name.replaceAll('"', '""')}"` : name).join('; ');
+}
+
+function attendancePills(meeting, status) {
+  const entries = attendanceEntries(meeting, status);
+  return entries.map(({ name }, index) => {
+    if (!name.trim()) return '';
+    if (meeting.readOnly) return `<span class="attendance-pill" data-attendance-pill>${escape(name)}</span>`;
+    const menuId = `attendance-${status}-${index}`;
+    return `<button type="button" class="attendance-pill" data-attendance-pill="${index}" draggable="true"
+      popovertarget="${menuId}" aria-label="${escape(`Anwesenheitsstatus ändern: ${name}`)}">${escape(name)}</button>
+      <div class="attendance-status-menu" id="${menuId}" popover aria-label="${escape(`Status für ${name}`)}">
+        ${Object.entries(clubDeutsch.attendance).filter(([destination]) => destination !== status)
+          .map(([destination, label], option) => `<button type="button" class="action" data-attendance-index="${index}"
+            data-attendance-move="${destination}" ${option === 0 ? 'autofocus' : ''}>${escape(label)}</button>`).join('')}
+      </div>`;
+  }).join('') || '<span class="muted">Keine Personen</span>';
+}
+
+function meetingAttendance(meeting) {
+  return `<div class="card"><div class="card-header"><h2>Anwesenheit</h2></div>
+    ${meeting.readOnly ? '' : '<p class="muted" id="attendance-help">Namen mit Semikolon (;) trennen. Enthält ein Name selbst ein Semikolon, setzen Sie ihn in doppelte Anführungszeichen.</p>'}
+    <div class="attendance-groups">${Object.entries(clubDeutsch.attendance).map(([status, label]) => `<fieldset class="attendance-group" data-attendance-group="${status}">
+      <legend>${escape(label)}</legend>
+      <div class="attendance-row">
+        <div class="attendance-names" data-attendance-names>${attendancePills(meeting, status)}</div>
+        ${meeting.readOnly ? '' : `<button type="button" class="action" data-attendance-edit aria-label="${escape(`${label}: Namen bearbeiten`)}">Namen bearbeiten</button>
+          <textarea rows="1" data-attendance-input hidden aria-label="${escape(label)}" aria-describedby="attendance-help" placeholder="Name 1; Name 2"></textarea>`}
+      </div>
+    </fieldset>`).join('')}</div>
+  </div>`;
+}
+
 function meetingEditor(meeting) {
   return `<div class="topline meeting-toolbar"><div><h1>Sitzung bearbeiten</h1><p class="status">${state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
     <div class="form-row meeting-actions">${state.hasProtocol ? button('open-protocol', 'Gespeichertes PDF öffnen') : ''}
@@ -929,15 +969,7 @@ function meetingEditor(meeting) {
       <label>Sitzungsleitung (optional)<input data-field="chair" value="${escape(meeting.chair ?? '')}" placeholder="Name der Person"></label>
       <label>Protokollführer/in (optional)<input data-field="recorder" value="${escape(meeting.recorder ?? '')}" placeholder="Name der Person"></label>
     </div></div>
-    <div class="card"><div class="card-header"><h2>Anwesenheit</h2></div>
-      ${meeting.attendance.length ? `<table class="attendance-table"><caption class="sr-only">Anwesenheit</caption>
-        <thead><tr><th scope="col">Name</th><th scope="col" class="attendance-col-status">Status</th><th scope="col" class="attendance-col-action"><span class="sr-only">Aktion</span></th></tr></thead>
-        <tbody>${meeting.attendance.map((person, i) => `<tr>
-          <td><input data-person="${i}" data-field="name" value="${escape(person.name)}" placeholder="Name der Person" aria-label="Name"></td>
-          <td><select data-person="${i}" data-field="status" aria-label="Status">${options(Object.entries(clubDeutsch.attendance), person.status)}</select></td>
-          <td>${trashButton('remove-person', 'Person entfernen', `data-index="${i}"`)}</td>
-        </tr>`).join('')}</tbody></table>` : '<p>Keine Anwesenheit erfasst.</p>'}
-      <div class="attendance-footer">${button('add-person', '+ Person hinzufügen')}</div></div>
+    ${meetingAttendance(meeting)}
     <div class="topline"><h2>TOPs</h2></div>
     ${meeting.points.length ? `<div data-meeting-points>${meeting.points.map((point, i) => {
       const collapsed = collapsedMeetingPoints.has(point);
@@ -981,6 +1013,132 @@ ${escape(task.description)}</textarea></label>
     }).join('')}</div>` : '<p>Noch keine TOPs vorhanden.</p>'}
     ${button('add-point', '+ TOP hinzufügen')}</div>`;
 }
+
+function updateAttendanceGroups(...groups) {
+  state.dirty = true;
+  app.querySelector('.meeting-toolbar .status').textContent = 'Ungespeicherte Änderungen';
+  for (const group of groups) {
+    group.querySelector('[data-attendance-names]').innerHTML = attendancePills(state.meeting, group.dataset.attendanceGroup);
+  }
+}
+
+function moveAttendance(person, source, destination) {
+  const meeting = state.meeting;
+  if (!meeting || meeting.readOnly || !person || !destination || source === destination) return;
+  const index = meeting.attendance.indexOf(person);
+  if (index === -1) return;
+  meeting.attendance.splice(index, 1);
+  person.status = destination.dataset.attendanceGroup;
+  meeting.attendance.push(person);
+  updateAttendanceGroups(source, destination);
+  destination.querySelector('[data-attendance-pill]:last-of-type')?.focus({ preventScroll: true });
+}
+
+function flushAttendanceInput() {
+  const input = document.activeElement;
+  if (input?.matches('[data-attendance-input]')) input.blur();
+}
+
+app.addEventListener('click', event => {
+  const target = event.target.closest('[data-attendance-edit], [data-attendance-move]');
+  const meeting = state.meeting;
+  if (!target || !meeting || meeting.readOnly || document.body.inert) return;
+  const group = target.closest('[data-attendance-group]');
+  const entries = attendanceEntries(meeting, group.dataset.attendanceGroup);
+  if (target.hasAttribute('data-attendance-edit')) {
+    const input = group.querySelector('[data-attendance-input]');
+    input.value = attendanceText(entries);
+    group.querySelector('[data-attendance-names]').hidden = true;
+    target.hidden = true;
+    input.hidden = false;
+    input.focus();
+  } else {
+    const destination = app.querySelector(`[data-attendance-group="${target.dataset.attendanceMove}"]`);
+    moveAttendance(entries[Number(target.dataset.attendanceIndex)], group, destination);
+  }
+});
+
+app.addEventListener('focusout', event => {
+  const input = event.target;
+  if (!input.matches('[data-attendance-input]') || input.hidden) return;
+  const group = input.closest('[data-attendance-group]');
+  const status = group.dataset.attendanceGroup;
+  const meeting = state.meeting;
+  if (meeting && !meeting.readOnly) {
+    const entries = attendanceEntries(meeting, status);
+    if (input.value !== attendanceText(entries)) {
+      // Only a complete quoted field protects semicolons; double quotes inside it are escaped by doubling.
+      const names = [...input.value.matchAll(/(?:^|;)\s*(?:"((?:[^"]|"")*)"\s*(?=;|$)|([^;]*))/g)]
+        .map(([, quoted, plain]) => quoted === undefined ? plain.trim() : quoted.replaceAll('""', '"'))
+        .filter(name => name.trim());
+      if (names.length !== entries.length || names.some((name, index) => name !== entries[index].name)) {
+        meeting.attendance = meeting.attendance.filter(person => person.status !== status)
+          .concat(names.map(name => ({ name, status })));
+        updateAttendanceGroups(group);
+      }
+    }
+  }
+  input.hidden = true;
+  group.querySelector('[data-attendance-names]').hidden = false;
+  group.querySelector('[data-attendance-edit]').hidden = false;
+});
+
+app.addEventListener('keydown', event => {
+  const input = event.target;
+  if (!input.matches('[data-attendance-input]') || event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  const group = input.closest('[data-attendance-group]');
+  if (event.key === 'Escape') input.value = attendanceText(attendanceEntries(state.meeting, group.dataset.attendanceGroup));
+  input.blur();
+  group.querySelector('[data-attendance-edit]').focus();
+});
+
+function clearAttendanceDrag() {
+  attendanceDrag?.destination?.removeAttribute('data-attendance-drop');
+  attendanceDrag = null;
+}
+
+app.addEventListener('dragstart', event => {
+  const pill = event.target.closest('[data-attendance-pill][draggable="true"]');
+  const meeting = state.meeting;
+  if (!pill || !event.dataTransfer || !meeting || meeting.readOnly || document.body.inert) return;
+  const source = pill.closest('[data-attendance-group]');
+  const person = attendanceEntries(meeting, source.dataset.attendanceGroup)[Number(pill.dataset.attendancePill)];
+  clearAttendanceDrag();
+  attendanceDrag = { source, person, destination: null };
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', '');
+});
+
+app.addEventListener('dragover', event => {
+  const destination = event.target.closest('[data-attendance-group]');
+  if (!attendanceDrag || !destination || !attendanceDrag.source.isConnected || destination === attendanceDrag.source ||
+      !event.dataTransfer || state.meeting?.readOnly || document.body.inert) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  if (attendanceDrag.destination !== destination) attendanceDrag.destination?.removeAttribute('data-attendance-drop');
+  attendanceDrag.destination = destination;
+  destination.setAttribute('data-attendance-drop', '');
+});
+
+app.addEventListener('dragleave', event => {
+  const destination = attendanceDrag?.destination;
+  if (destination?.contains(event.target) && !destination.contains(event.relatedTarget)) {
+    destination.removeAttribute('data-attendance-drop');
+    attendanceDrag.destination = null;
+  }
+});
+
+app.addEventListener('drop', event => {
+  const drag = attendanceDrag;
+  clearAttendanceDrag();
+  const destination = event.target.closest('[data-attendance-group]');
+  if (!drag?.source.isConnected || !destination || document.body.inert) return;
+  event.preventDefault();
+  moveAttendance(drag.person, drag.source, destination);
+});
+
+document.addEventListener('dragend', clearAttendanceDrag);
 
 function moveMeetingPoint(from, to) {
   const meeting = state.meeting;
@@ -2341,8 +2499,6 @@ async function run(action, target) {
       if (letterState.preview.open) closePdfPreview(letterState.preview);
       else await openPdfPreview(letterState.preview, window.club.previewLetterPdf, letterState.letter.id);
       break;
-    case 'add-person': meeting.attendance.push({ name: '', status: 'attending' }); state.dirty = true; break;
-    case 'remove-person': meeting.attendance.splice(i, 1); state.dirty = true; break;
     case 'add-point': meeting.points.push({ headline: '', type: 'discussion', details: '', tasks: [] }); state.dirty = true; break;
     case 'remove-point':
       if (await window.confirmAction('Diesen TOP und seine Aufgaben löschen?', {
@@ -2362,7 +2518,8 @@ async function run(action, target) {
 
 document.addEventListener('click', async event => {
   const target = event.target.closest('button');
-  if (!target || target.disabled || target.closest('.folder-switch-dialog, .confirmation-dialog')) return;
+  if (!target || target.disabled || target.closest('.folder-switch-dialog, .confirmation-dialog') ||
+      target.matches('[data-attendance-edit], [data-attendance-pill], [data-attendance-move]')) return;
   if (document.body.inert && target.closest('.list')) return;
   if (target.dataset.action === 'toggle-meeting-point') {
     if (document.body.inert) return;
@@ -2406,6 +2563,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.classList.contains('module-nav-heading') && target.dataset.view === state.view) return;
+  flushAttendanceInput();
   document.body.inert = true;
   let addedTask = false;
   let jumpedToPoint = false;
@@ -2697,7 +2855,6 @@ app.addEventListener('input', event => {
   }
   if (!target.dataset.field || !state.meeting) return;
   let item = state.meeting;
-  if (target.dataset.person !== undefined) item = item.attendance[Number(target.dataset.person)];
   if (target.dataset.point !== undefined) item = item.points[Number(target.dataset.point)];
   if (target.dataset.task !== undefined) item = item.tasks[Number(target.dataset.task)];
   if (target.dataset.field === 'type' && target.dataset.point !== undefined) {
@@ -2763,6 +2920,7 @@ app.addEventListener('change', event => {
 });
 
 window.club.onPrepareClose(async () => {
+  flushAttendanceInput();
   let shouldClose = true;
   if (state.dirty || letterState.placeholdersDirty) {
     try {
@@ -2779,6 +2937,7 @@ window.club.onPrepareClose(async () => {
 });
 
 window.club.onPrepareUpdate(async () => {
+  flushAttendanceInput();
   if (!await confirmDiscard()) return;
   if (letterState.placeholdersDirty &&
       !await window.confirmAction('Ungespeicherte Briefplatzhalter verwerfen und das Update fortsetzen?', {
