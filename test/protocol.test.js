@@ -77,9 +77,9 @@ test('protocol labels and statuses are German and stored values are unchanged', 
   }
   assert.match(html, /<div class="point-heading"><h3>1\. Punkt<\/h3>/);
   assert.match(html, /<h4>Aufgaben<\/h4>/);
-  assert.match(html, /<input type="checkbox" disabled="disabled" aria-label="Offen"> Aufgabe — Nicht zugewiesen/);
-  assert.match(html, /<input type="checkbox" disabled="disabled" checked="checked" aria-label="Erledigt"> Fertig — Sam — Erledigt am: 11\.11\.2026/);
-  assert.match(html, /checked="checked" aria-label="Erledigt"> Alt — Nicht zugewiesen<\/li>/);
+  assert.match(html, /<input type="checkbox" disabled="disabled" aria-label="Offen"> Aufgabe <span class="task-pill task-person" data-unassigned="true">Nicht zugewiesen<\/span>/);
+  assert.match(html, /<input type="checkbox" disabled="disabled" checked="checked" aria-label="Erledigt"> Fertig <span class="task-pill task-person">Sam<\/span><span class="task-pill task-done" title="Erledigt">11\.11\.2026<\/span><\/li>/);
+  assert.match(html, /checked="checked" aria-label="Erledigt"> Alt <span class="task-pill task-person" data-unassigned="true">Nicht zugewiesen<\/span><span class="task-pill task-done" title="Erledigt">Erledigt<\/span><\/li>/);
   assert.doesNotMatch(html, /\[Offen\]|\[Erledigt\]/);
   assert.match(html, /<strong>Text<\/strong>/);
   assert.equal(meeting.points[0].type, 'discussion');
@@ -154,7 +154,7 @@ test('protocol escapes user content and strips unsafe Markdown', () => {
   }, '');
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/);
   assert.match(html, /&lt;img&gt;/);
-  assert.match(html, /&lt;img onerror=&quot;bad&quot;&gt; — &lt;script&gt;bad&lt;\/script&gt;/);
+  assert.match(html, /&lt;img onerror=&quot;bad&quot;&gt; <span class="task-pill task-person">&lt;script&gt;bad&lt;\/script&gt;<\/span>/);
   assert.doesNotMatch(html, /<script>/);
 });
 
@@ -207,11 +207,19 @@ test('protocol includes optional task deadlines', () => {
     title: 'Sitzung', date: '', attendance: [],
     points: [{ headline: 'Punkt', type: 'info', details: '', tasks: [
       { description: 'Mit Frist', responsible: '', done: false, dueDate: '2026-11-10' },
-      { description: 'Ohne Frist', responsible: '', done: false }
+      { description: 'Ohne Frist', responsible: 'Alex; Sam &, alex', done: false }
     ] }]
   }, '');
-  assert.match(html, /Mit Frist — Nicht zugewiesen — Fällig: 10\.11\.2026/);
-  assert.match(html, /Ohne Frist — Nicht zugewiesen<\/li>/);
+  assert.match(html, /Mit Frist <span class="task-pill task-person" data-unassigned="true">Nicht zugewiesen<\/span><span class="task-pill task-due" title="Fällig">10\.11\.2026<\/span><\/li>/);
+  assert.match(html, /Ohne Frist <span class="task-pill task-person">Alex<\/span><span class="task-pill task-person">Sam &amp;<\/span><\/li>/);
+});
+
+test('styles task pills even when a custom stylesheet omits them, while letting it override', () => {
+  const html = protocolHtml({ title: 'Sitzung', date: '', attendance: [], points: [] }, '.task-due { color: red; }');
+  const base = html.indexOf('.task-pill {');
+  assert.ok(base > 0, 'Missing base task pill styles');
+  for (const kind of ['person', 'due', 'done']) assert.match(html, new RegExp(`\\.task-${kind}::before \\{[^}]*url\\("data:image/svg\\+xml,`));
+  assert.ok(base < html.indexOf('.task-due { color: red; }'), 'Custom stylesheet must come after the base pill styles');
 });
 
 test('groups open tasks by responsible person at the end of the protocol', () => {
@@ -233,7 +241,7 @@ test('groups open tasks by responsible person at the end of the protocol', () =>
   assert.equal((summary.match(/<h3>Sam<\/h3>/g) || []).length, 1);
   assert.match(summary, /<h3>Nicht zugewiesen<\/h3>/);
   assert.match(summary, /Offen früher — Alt \(Früher, 01\.10\.2026\)/);
-  assert.match(summary, /Planung \(Aktuell &amp; &lt;Sitzung&gt;, 10\.11\.2026\) — Fällig: 20\.11\.2026/);
+  assert.match(summary, /Planung \(Aktuell &amp; &lt;Sitzung&gt;, 10\.11\.2026\) <span class="task-pill task-due" title="Fällig">20\.11\.2026<\/span>/);
   assert.doesNotMatch(summary, /Bereits erledigt/);
   assert.match(protocolHtml({ ...meeting, points: [] }, ''), /<h2>Offene Aufgaben<\/h2><p>Keine offenen Aufgaben\.<\/p>/);
 });

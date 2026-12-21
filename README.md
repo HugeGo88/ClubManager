@@ -187,7 +187,11 @@ yes votes, votes against and abstentions can be entered separately. Results
 are included in newly exported PDFs as colored badges: green for unanimous
 acceptance, red for unanimous rejection, and yellow for non-unanimous results.
 Custom PDF stylesheets can style `.vote-badge`
-and its `data-result` attribute. Decision TOPs do not allow new tasks.
+and its `data-result` attribute. Task responsibilities and due dates appear as
+`.task-pill` elements with icons: `.task-person` (with `data-unassigned="true"`
+when no one is assigned), `.task-due` and `.task-done`. Default pill styles are always included
+before the custom stylesheet, so older custom CSS still shows pills and newer
+custom CSS can override them. Decision TOPs do not allow new tasks.
 Remove existing tasks before switching another TOP to a decision; legacy
 decision TOPs with tasks retain them and can still be edited.
 Markdown task checkboxes can be toggled directly; these are separate from the

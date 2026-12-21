@@ -346,6 +346,14 @@ settings.json in userData    user-selected data folder
   fields underneath align in columns and stack when the task block is narrow.
   Explicit description line breaks remain in the saved string and are rendered
   in Open Tasks and in both task sections of the protocol PDF.
+  The PDF renders task responsibilities as one `.task-person` pill per
+  comma- or semicolon-separated name (case-insensitively deduplicated, with an
+  unassigned pill when empty), due dates as a `.task-due` pill and done tasks as
+  a `.task-done` pill showing the completion date or "Erledigt"; pills carry
+  CSS data-URI SVG icons (person, calendar, check). The Open
+  Tasks section omits person pills because tasks are already grouped by name.
+  Default pill rules are embedded before the active PDF stylesheet, so custom
+  `pdf.css` files that predate the pills still render them and can override them.
   On discussion and information TOPs, the add-task button follows the task
   rows. After adding a row, the editor scrolls only as needed to reveal the
   new row and button below the sticky toolbar, prioritizing the button if
