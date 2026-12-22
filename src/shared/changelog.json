@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.1.20",
+    "date": "2026-12-22",
+    "sections": [
+      {
+        "title": "Sitzungen",
+        "changes": [
+          "Aufgaben im Sitzungseditor lassen sich direkt in einer übersichtlichen Zeile bearbeiten. Überfällige Aufgaben werden hervorgehoben; erledigte Aufgaben zeigen ihr Erledigungsdatum."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.19",
     "date": "2026-12-22",
     "sections": [
