@@ -200,18 +200,30 @@ button:disabled { opacity: .45; cursor: default; }
 .attendance-group [data-attendance-input][hidden] { display: none; }
 .attendance-status-menu { position: fixed; inset: auto; margin: 4px 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; padding: 6px; border: 1px solid #ccd6e2; border-radius: 8px; box-shadow: 0 4px 16px #18283a40; }
 .attendance-status-menu:popover-open { display: grid; gap: 4px; }
-.meeting-task-row { container-type: inline-size; border-top: 1px solid #e1e6ed; margin-top: 12px; padding-top: 12px; }
-.meeting-task-description { margin: 0 0 10px; }
-.meeting-task-description textarea { field-sizing: content; min-height: calc(3lh + 20px); resize: none; }
-.meeting-task-fields { display: grid; grid-template-columns: minmax(0, 1fr) 160px 145px auto; }
-.meeting-task-fields input { min-width: 0; }
-.meeting-task-fields > button { grid-column: 4; grid-row: 1; }
-.meeting-task-fields > .task-completed-date { grid-column: 3; grid-row: 2; }
+div:has(> .meeting-task-row) { container: meeting-tasks / inline-size; }
+.meeting-task-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 180px 36px; grid-template-areas: "check description meta delete"; column-gap: 12px; row-gap: 4px; align-items: start; border-top: 1px solid #e1e6ed; margin-top: 10px; padding-top: 10px; }
+.meeting-task-row :is(textarea, input[type=date]) { margin: 0; padding: 4px 6px; border-color: transparent; background: transparent; min-height: 0; height: auto; resize: none; field-sizing: content; }
+.meeting-task-row :is(textarea, input[type=date]):not(:disabled):hover { border-color: #cbd4df; }
+.meeting-task-row :is(textarea, input[type=date]):focus { border-color: #2867c7; background: white; outline: none; }
+.meeting-task-check { grid-area: check; align-self: center; appearance: none; width: 22px; height: 22px; margin: 0; border: 2px solid #9aa8b8; border-radius: 50%; background: white; cursor: pointer; }
+.meeting-task-check:checked { border-color: #2867c7; background: #2867c7 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.meeting-task-check:focus-visible { outline: 2px solid #2867c7; outline-offset: 2px; }
+.meeting-task-row textarea.meeting-task-description { grid-area: description; min-height: calc(2lh + 10px); }
+.meeting-task-meta { grid-area: meta; display: grid; gap: 2px; min-width: 0; }
+.meeting-task-due { position: relative; display: flex; align-items: center; color: #4a586b; font-size: 13px; }
+.meeting-task-due::before { content: "Fällig:"; padding-left: 7px; color: #667487; }
+.meeting-task-due input[type=date] { width: auto; color: inherit; }
+.meeting-task-due[data-empty]::before { content: "Fällig am"; position: absolute; left: 0; color: #8995a5; pointer-events: none; }
+.meeting-task-due[data-empty]:focus-within::before { content: none; }
+.meeting-task-due[data-empty] input:not(:focus)::-webkit-datetime-edit { color: transparent; }
+.meeting-task-row.is-overdue .meeting-task-due, .meeting-task-row.is-overdue .meeting-task-due::before { color: #a32f26; }
+.meeting-task-row.is-done .meeting-task-description { color: #8995a5; text-decoration: line-through; }
+.meeting-task-row.is-done .meeting-task-due { display: none; }
+.meeting-task-row .task-completed-date { padding: 4px 7px; }
+.meeting-task-row > button { grid-area: delete; align-self: center; }
 .task-completed-date:empty { display: none; }
-@container (width < 520px) {
-  .meeting-task-fields { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-  .meeting-task-fields > label { justify-self: stretch; }
-  .meeting-task-fields > :is(button, .task-completed-date) { grid-area: auto; }
+@container meeting-tasks (width < 520px) {
+  .meeting-task-row { grid-template-columns: 22px minmax(0, 1fr) 36px; grid-template-areas: "check description delete" "check meta delete"; }
 }
 .meeting-add-task { margin-top: 12px; }
 .task-completed-date { color: #667487; font-size: 13px; }

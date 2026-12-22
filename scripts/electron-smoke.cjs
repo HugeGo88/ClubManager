@@ -2224,32 +2224,48 @@ async function main() {
           const descriptionSelector = '[data-point="0"][data-task="0"][data-field="description"]';
           const descriptionField = document.querySelector(descriptionSelector);
           const taskRow = descriptionField.closest('.meeting-task-row');
-          const metadata = [...taskRow.querySelectorAll('.meeting-task-fields > :is(label, button)')];
           const emptyHeight = descriptionField.clientHeight;
-          if (descriptionField.tagName !== 'TEXTAREA' || descriptionField.rows !== 3 ||
-              Math.abs(descriptionField.getBoundingClientRect().width - taskRow.getBoundingClientRect().width) > 1 ||
-              metadata.some((field, index) => index && field.getBoundingClientRect().left < metadata[index - 1].getBoundingClientRect().right)) {
-            throw new Error('Task description must span the full row above aligned metadata columns');
+          const taskRect = selector => taskRow.querySelector(selector).getBoundingClientRect();
+          const middle = rect => (rect.top + rect.bottom) / 2;
+          const doneRect = taskRect('[data-field="done"]');
+          const descriptionRect = descriptionField.getBoundingClientRect();
+          const responsibleRect = taskRect('[data-field="responsible"]');
+          const dueRect = taskRect('[data-field="dueDate"]');
+          const removeRect = taskRect('[data-action="remove-task"]');
+          const rowMiddle = (Math.min(descriptionRect.top, responsibleRect.top) + Math.max(descriptionRect.bottom, dueRect.bottom)) / 2;
+          if (descriptionField.tagName !== 'TEXTAREA' || descriptionField.rows !== 2 ||
+              doneRect.width !== doneRect.height || doneRect.right > descriptionRect.left ||
+              descriptionRect.right > responsibleRect.left || Math.abs(responsibleRect.left - dueRect.left) > 1 ||
+              responsibleRect.bottom > dueRect.top + 1 || dueRect.right > removeRect.left ||
+              Math.abs(middle(doneRect) - rowMiddle) > 1 || Math.abs(middle(removeRect) - rowMiddle) > 1) {
+            throw new Error('Task rows must show check, description, responsible above due date, and a centered remove action');
           }
-          const taskCheck = checkControlAlignment([
-            '[data-point="0"][data-task="0"][data-field="done"]',
-            '[data-point="0"][data-task="0"][data-field="responsible"]',
-            '[data-point="0"][data-task="0"][data-field="dueDate"]',
-            '[data-action="remove-task"][data-index="0"][data-task="0"]'
-          ]);
+          setInput('[data-point="0"][data-task="0"][data-field="dueDate"]', '2000-01-01');
+          if (!taskRow.classList.contains('is-overdue') || taskRow.querySelector('.meeting-task-due').hasAttribute('data-empty')) {
+            throw new Error('An open task with a past due date must be marked overdue');
+          }
+          const doneCheckbox = taskRow.querySelector('[data-field="done"]');
+          doneCheckbox.click();
+          if (!taskRow.classList.contains('is-done') || taskRow.classList.contains('is-overdue') ||
+              taskRow.querySelector('.meeting-task-due').getBoundingClientRect().height !== 0 ||
+              !taskRow.querySelector('.task-completed-date').textContent.startsWith('Erledigt am:') ||
+              getComputedStyle(descriptionField).textDecorationLine !== 'line-through') {
+            throw new Error('A completed task must strike its description and show the completion date instead of the due date');
+          }
+          doneCheckbox.click();
+          setInput('[data-point="0"][data-task="0"][data-field="dueDate"]', '');
+          if (taskRow.className !== 'meeting-task-row' || !taskRow.querySelector('.meeting-task-due').hasAttribute('data-empty')) {
+            throw new Error('Reopening a task without due date must restore the open task layout');
+          }
           checkControlAlignment(['[data-action="move-up"][data-index="0"]', '[data-action="remove-point"][data-index="0"]']);
           checkControlAlignment(['[data-point="0"][data-field="headline"]', '[data-point="0"][data-field="type"]']);
-          const standaloneCheck = document.querySelector('[data-meeting-read-only]').getBoundingClientRect();
-          if (taskCheck.width !== taskCheck.height || standaloneCheck.height >= taskCheck.height) {
-            throw new Error('Only mixed-row checkboxes should be as large as a text field');
-          }
           setInput(descriptionSelector, Array(7).fill('Lange Aufgabe').join('\\n'));
           if (descriptionField.clientHeight <= emptyHeight || descriptionField.scrollHeight > descriptionField.clientHeight + 1) {
             throw new Error('A long task description must grow without internal scrolling');
           }
           setInput(descriptionSelector, ${JSON.stringify(taskDescription)});
           if (Math.abs(descriptionField.clientHeight - emptyHeight) > 1) {
-            throw new Error('A short task description must return to its three-line height');
+            throw new Error('A short task description must return to its two-line height');
           }
           setInput('[data-point="0"][data-task="0"][data-field="responsible"]', 'Alex Beispiel');
           const trashIcon = checkTrashButton('remove-task', 'Aufgabe entfernen');
@@ -2553,11 +2569,15 @@ async function main() {
           if (Number(splitter.getAttribute('aria-valuenow')) <= previewWidth) {
             throw new Error('PDF preview splitter did not resize with the keyboard');
           }
-          const narrowFields = [...document.querySelectorAll('.meeting-task-fields > :is(label, button)')].map(field => field.getBoundingClientRect());
-          const narrowRow = document.querySelector('.meeting-task-row').getBoundingClientRect();
-          if (narrowFields.some((rect, index) => rect.right > narrowRow.right + 1 ||
-              (index > 0 && rect.top < narrowFields[index - 1].bottom))) {
-            throw new Error('With a narrow PDF preview layout, task metadata must stack without horizontal overflow');
+          const narrowRow = document.querySelector('.meeting-task-row');
+          const narrowRowRect = narrowRow.getBoundingClientRect();
+          const narrowRect = selector => narrowRow.querySelector(selector).getBoundingClientRect();
+          const narrowFields = ['[data-field="done"]', '[data-field="description"]', '[data-field="responsible"]',
+            '[data-field="dueDate"]', '[data-action="remove-task"]'].map(narrowRect);
+          if (narrowFields.some(rect => rect.right > narrowRowRect.right + 1) ||
+              narrowFields[2].top < narrowFields[1].bottom - 1 || narrowFields[3].top < narrowFields[2].bottom - 1 ||
+              narrowFields[4].left < narrowFields[1].right) {
+            throw new Error('With a narrow PDF preview layout, task metadata must move below the description without horizontal overflow');
           }
           await click('[data-action="close-preview"]');
           if (document.querySelector('.preview-pane')) throw new Error('PDF preview did not close');

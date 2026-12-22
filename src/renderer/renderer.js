@@ -901,6 +901,16 @@ function setTaskDone(task, done) {
   else delete task.completedDate;
 }
 
+function meetingTaskRowClasses(task) {
+  const overdue = !task.done && task.dueDate && task.dueDate < clubDates.localDate();
+  return `${task.done ? ' is-done' : ''}${overdue ? ' is-overdue' : ''}`;
+}
+
+function updateMeetingTaskRow(row, task) {
+  row.className = `meeting-task-row${meetingTaskRowClasses(task)}`;
+  row.querySelector('.meeting-task-due').toggleAttribute('data-empty', !task.dueDate);
+}
+
 function decisionFields(point, i) {
   const vote = point.vote;
   const showCounts = vote?.result === 'accepted' || vote?.result === 'rejected';
@@ -996,16 +1006,16 @@ function meetingEditor(meeting) {
       ${point.type === 'decision' ? decisionFields(point, i) : ''}
       ${point.type !== 'decision' || point.tasks.length ? '<div class="card-header"><h3>Aufgaben</h3></div>' : ''}
       ${point.type === 'decision' && point.tasks.length ? '<p>Diese bestehenden Aufgaben bleiben erhalten und können entfernt werden.</p>' : ''}
-      ${point.tasks.map((task, j) => `<div class="meeting-task-row">
-        <label class="meeting-task-description">Aufgabe<textarea data-point="${i}" data-task="${j}" data-field="description" rows="3" placeholder="Aufgabe">
-${escape(task.description)}</textarea></label>
-        <div class="form-row meeting-task-fields">
-          <label>Verantwortliche Personen<input data-point="${i}" data-task="${j}" data-field="responsible" value="${escape(task.responsible)}" placeholder="Namen"></label>
-          <label>Fällig am (optional)<input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}"></label>
-          <label class="form-check">Erledigt<input type="checkbox" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''}></label>
+      ${point.tasks.map((task, j) => `<div class="meeting-task-row${meetingTaskRowClasses(task)}">
+        <input type="checkbox" class="meeting-task-check" data-point="${i}" data-task="${j}" data-field="done" ${task.done ? 'checked' : ''} aria-label="Erledigt" title="Als erledigt markieren">
+        <textarea class="meeting-task-description" data-point="${i}" data-task="${j}" data-field="description" rows="2" placeholder="Aufgabe" aria-label="Aufgabe">
+${escape(task.description)}</textarea>
+        <div class="meeting-task-meta">
+          <textarea class="meeting-task-responsible" data-point="${i}" data-task="${j}" data-field="responsible" rows="1" placeholder="Verantwortlich" aria-label="Verantwortliche Personen">${escape(task.responsible)}</textarea>
+          <span class="meeting-task-due" ${task.dueDate ? '' : 'data-empty'}><input type="date" data-point="${i}" data-task="${j}" data-field="dueDate" value="${escape(task.dueDate || '')}" aria-label="Fällig am"></span>
           <span class="task-completed-date">${task.done && task.completedDate ? `Erledigt am: ${escape(formatDate(task.completedDate))}` : ''}</span>
-          ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
         </div>
+        ${trashButton('remove-task', 'Aufgabe entfernen', `data-index="${i}" data-task="${j}"`)}
       </div>`).join('')}
       ${point.type !== 'decision' ? `<button class="action meeting-add-task" data-action="add-task" data-index="${i}">+ Aufgabe hinzufügen</button>` : ''}
       </div>
@@ -2640,6 +2650,7 @@ function stopPreviewResize(event) {
 app.addEventListener('pointerup', stopPreviewResize);
 app.addEventListener('pointercancel', stopPreviewResize);
 app.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.matches('.meeting-task-responsible')) event.preventDefault();
   if (!event.target.matches('[data-preview-splitter]')) return;
   const stage = app.querySelector('.meeting-stage');
   const maxWidth = Math.max(180, (stage?.clientWidth || 388) - 208);
@@ -2872,10 +2883,18 @@ app.addEventListener('input', event => {
   }
   if (target.dataset.field === 'done' && target.dataset.task !== undefined) {
     setTaskDone(item, target.checked);
-    target.closest('.meeting-task-row').querySelector('.task-completed-date').textContent =
+    const row = target.closest('.meeting-task-row');
+    row.querySelector('.task-completed-date').textContent =
       item.completedDate ? `Erledigt am: ${formatDate(item.completedDate)}` : '';
+    updateMeetingTaskRow(row, item);
   } else {
+    if (target.matches('.meeting-task-responsible') && /[\r\n]/.test(target.value)) {
+      target.value = target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    }
     item[target.dataset.field] = target.type === 'checkbox' ? target.checked : target.value;
+    if (target.dataset.field === 'dueDate' && target.dataset.task !== undefined) {
+      updateMeetingTaskRow(target.closest('.meeting-task-row'), item);
+    }
     if (target.dataset.field === 'headline' && target.dataset.point !== undefined) {
       const title = meetingPointTitle(item);
       target.closest('[data-meeting-point]').querySelector('[data-meeting-point-headline]').textContent = title;
