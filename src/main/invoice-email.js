@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const nodemailer = require('nodemailer');
 const invoices = require('./invoices');
 const { atomicWrite } = require('./storage');
+const lockfile = require('proper-lockfile');
 const { escapeHtml } = require('./protocol');
 const credentials = require('./email-credentials');
 
@@ -17,6 +18,11 @@ const DEFAULT_SETTINGS = Object.freeze({
 });
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/;
 const queues = new Map();
+const PRE_RESPONSE_COMMANDS = new Set(['CONN', 'EHLO', 'AUTH', 'MAIL FROM']);
+const PRE_DATA_COMMANDS = new Set(['EHLO', 'AUTH', 'MAIL FROM']);
+const PRE_CONNECTION_CODES = new Set([
+  'EDNS', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'
+]);
 
 function validateSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -81,14 +87,38 @@ async function saveSettings(folder, value, expectedRevision, password, options =
   if ((current.revision ?? null) !== (expectedRevision ?? null)) {
     throw new Error('Die E-Mail-Einstellungen wurden geändert. Laden Sie sie vor dem Speichern neu.');
   }
+  if (password !== undefined && (typeof password !== 'string' || password.length > 4096)) {
+    throw new Error('Das SMTP-Passwort ist ungültig oder zu lang.');
+  }
+  if (password && options.clearPassword) {
+    throw new Error('Geben Sie ein neues SMTP-Passwort ein oder wählen Sie das Löschen des gespeicherten Passworts.');
+  }
+  if (options.clearPassword !== undefined && typeof options.clearPassword !== 'boolean') {
+    throw new Error('Die Einstellung zum Löschen des SMTP-Passworts ist ungültig.');
+  }
   const settings = validateSettings(value);
   if (password && !options.safeStorage) {
     throw new Error('Die betriebssystemgeschützte Passwortablage ist nicht verfügbar. Das Passwort wurde nicht gespeichert.');
   }
-  if (password) await credentials.setCredential(options.userData, folder, password, options.safeStorage);
-  if (options.clearPassword) await credentials.removeCredential(options.userData, folder);
   const content = `${JSON.stringify(settings, null, 2)}\n`;
-  await atomicWrite(settingsPath(folder), content);
+  const credentialChange = Boolean(password) || options.clearPassword;
+  const previousCredentials = credentialChange
+    ? await credentials.snapshotCredentials(options.userData)
+    : null;
+  try {
+    if (password) await credentials.setCredential(options.userData, folder, password, options.safeStorage);
+    if (options.clearPassword) await credentials.removeCredential(options.userData, folder);
+    await (options.writeSettings ?? atomicWrite)(settingsPath(folder), content);
+  } catch (error) {
+    if (credentialChange) {
+      try {
+        await credentials.restoreCredentials(options.userData, previousCredentials);
+      } catch {
+        throw new Error(`${error.message} Die vorherigen lokalen Zugangsdaten konnten nicht wiederhergestellt werden.`);
+      }
+    }
+    throw error;
+  }
   return { settings, revision: revision(content) };
 }
 
@@ -98,8 +128,10 @@ async function listAttempts(folder, invoiceId) {
     const content = await fs.readFile(file, 'utf8');
     const attempts = JSON.parse(content);
     if (!Array.isArray(attempts) || attempts.some(attempt =>
-      !attempt || typeof attempt.id !== 'string' ||
-      !['pending', 'accepted', 'rejected', 'unclear'].includes(attempt.status))) {
+      !attempt || typeof attempt.id !== 'string' || typeof attempt.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(attempt.createdAt)) || typeof attempt.to !== 'string' ||
+      typeof attempt.pdfRevisionId !== 'string' || typeof attempt.result !== 'string' ||
+      !['pending', 'accepted', 'rejected', 'failed', 'unclear'].includes(attempt.status))) {
       throw new Error('Die E-Mail-Versandhistorie ist ungültig.');
     }
     return attempts.map(attempt => attempt.status === 'pending'
@@ -117,11 +149,27 @@ async function updateAttempts(folder, invoiceId, update) {
   const key = file;
   const previous = queues.get(key) ?? Promise.resolve();
   const result = previous.catch(() => {}).then(async () => {
-    const attempts = await listAttempts(folder, invoiceId);
-    const next = update(attempts);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`);
-    return next;
+    try {
+      await fs.writeFile(file, '[]\n', { flag: 'wx' });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    let release;
+    try {
+      release = await lockfile.lock(file, { realpath: false, retries: 0 });
+    } catch (error) {
+      if (error.code === 'ELOCKED') throw new Error('Die E-Mail-Versandhistorie wird gerade auf einem anderen Computer geändert. Versuchen Sie es später erneut.');
+      throw error;
+    }
+    try {
+      const attempts = await listAttempts(folder, invoiceId);
+      const next = update(attempts);
+      await atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`);
+      return next;
+    } finally {
+      await release();
+    }
   });
   const queued = result.catch(() => {});
   queues.set(key, queued);
@@ -152,6 +200,9 @@ function buildMessage(record, settings, revisionId, recipient = record.invoice.r
   if (!pdfRevision) throw new Error('Die ausgewählte PDF-Revision ist nicht verfügbar.');
   const number = record.issued.number;
   const issuer = record.issued.snapshot.issuer.name;
+  if ([number, issuer, record.invoice.recipient.name].some(value => /[\u0000-\u001f\u007f]/.test(value))) {
+    throw new Error('Rechnungsnummer oder Empfänger-/Absendername enthält ungültige Steuerzeichen.');
+  }
   const subject = `Rechnung ${number} von ${issuer}`;
   const recipientName = record.invoice.recipient.name;
   const text = `Guten Tag ${recipientName},\n\nanbei erhalten Sie die Rechnung ${number} vom Verein ${issuer}.\n\nMit freundlichen Grüßen\n${settings.senderName}`;
@@ -264,14 +315,27 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
       : rejected ? 'Der SMTP-Server hat die Empfängeradresse abgelehnt.'
         : 'Der SMTP-Server hat die Annahme der Nachricht nicht eindeutig bestätigt.';
   } catch (error) {
-    attempt.status = Number.isInteger(error.responseCode) && error.responseCode >= 400
-      ? 'rejected'
-      : 'unclear';
-    attempt.result = attempt.status === 'rejected'
-      ? `Der SMTP-Server hat die Nachricht abgelehnt (SMTP ${error.responseCode}).`
-      : 'Die Verbindung wurde unterbrochen; eine Annahme der Nachricht ist nicht auszuschließen.';
+    if (Number.isInteger(error.responseCode) && error.responseCode >= 400) {
+      attempt.status = PRE_RESPONSE_COMMANDS.has(error.command) || PRE_CONNECTION_CODES.has(error.code) ||
+        (error.code === 'ETIMEDOUT' && error.command === 'CONN')
+        ? 'failed'
+        : 'rejected';
+      attempt.result = attempt.status === 'rejected'
+        ? `Der SMTP-Server hat die Nachricht abgelehnt (SMTP ${error.responseCode}).`
+        : `Der SMTP-Versand ist vor der Nachrichtenannahme fehlgeschlagen (SMTP ${error.responseCode}).`;
+    } else if (PRE_DATA_COMMANDS.has(error.command) || error.command === 'RCPT TO' ||
+        PRE_CONNECTION_CODES.has(error.code) ||
+        (error.code === 'ETIMEDOUT' && error.command === 'CONN')) {
+      attempt.status = 'failed';
+      attempt.result = 'Der SMTP-Versand ist vor der Nachrichtenannahme fehlgeschlagen.';
+    } else {
+      attempt.status = 'unclear';
+      attempt.result = 'Die Verbindung wurde unterbrochen; eine Annahme der Nachricht ist nicht auszuschließen.';
+    }
   } finally {
-    transport.close();
+    try {
+      transport.close();
+    } catch {}
   }
   try {
     attempt.updatedAt = new Date().toISOString();
@@ -279,9 +343,13 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
       existing.map(item => item.id === attempt.id ? attempt : item));
     return { attempt: saved.find(item => item.id === attempt.id), historySaved: true };
   } catch {
-    throw new Error(attempt.status === 'accepted'
-      ? 'Der SMTP-Server hat die Nachricht angenommen, aber die Versandhistorie konnte nicht gespeichert werden. Prüfen Sie die Historie, bevor Sie erneut senden.'
-      : `Versuchsergebnis „${attempt.status}“: Die Versandhistorie konnte nach dem Netzwerkversuch nicht gespeichert werden. Eine Annahme ist nicht auszuschließen.`);
+    if (attempt.status === 'accepted') {
+      throw new Error('Der SMTP-Server hat die Nachricht angenommen, aber die Versandhistorie konnte nicht gespeichert werden. Prüfen Sie die Historie, bevor Sie erneut senden.');
+    }
+    const result = attempt.status === 'unclear'
+      ? 'Eine Annahme der Nachricht ist nicht auszuschließen.'
+      : 'Eine Annahme der Nachricht wurde nicht bestätigt.';
+    throw new Error(`Versuchsergebnis „${attempt.status}“: Die Versandhistorie konnte nach dem Netzwerkversuch nicht gespeichert werden. ${result}`);
   }
 }
 

@@ -112,7 +112,15 @@ Derzeit wird keine Umsatzsteuer berechnet oder ausgewiesen; die XML verwendet di
 
 ## Zahlungen und Teilzahlungen
 
-Für eine ausgestellte Rechnung erfassen Sie Zahlungen manuell im Abschnitt **Zahlungen** der Rechnung: Geben Sie das Zahlungsdatum und den Betrag in Euro an (z. B. `40,00`, höchstens zwei Nachkommastellen) und wählen Sie **Zahlung erfassen**. Mehrere Zahlungen je Rechnung sind möglich und bleiben nach einem Neustart erhalten. Rechnungsentwürfe erlauben keine Zahlungserfassung. Ein E-Mail-Versand ist nicht erforderlich; Zahlungen können auch vor dem Versand erfasst werden.
+Für eine ausgestellte Rechnung erfassen Sie Zahlungen manuell im Abschnitt **Zahlungen** der Rechnung: Geben Sie das Zahlungsdatum und den Betrag in Euro an (z. B. `40,00`, höchstens zwei Nachkommastellen) und wählen Sie **Zahlung erfassen**. Mehrere Zahlungen je Rechnung sind möglich und bleiben nach einem Neustart erhalten. Rechnungsentwürfe erlauben keine Zahlungserfassung. Zahlungserfassung und E-Mail-Versand sind unabhängig voneinander.
+
+## Rechnungen per E-Mail versenden
+
+Hinterlegen Sie die Empfänger-E-Mail-Adresse im Rechnungsentwurf, bevor Sie ihn ausstellen. Öffnen Sie **Einstellungen → Allgemein → E-Mail und SMTP**, um SMTP-Server, Port, TLS-Modus, optionalen Benutzernamen und Absenderdaten für den aktiven Datenordner einzurichten. Diese Angaben werden mit dem Datenordner geteilt. Ein SMTP-Passwort oder App-Passwort wird dagegen ausschließlich lokal auf diesem Computer und betriebssystemgeschützt gespeichert. Bei einem anderen Computer richten Sie das Passwort dort neu ein. Ist keine sichere Betriebssystemablage verfügbar, wird das Passwort nicht gespeichert; es gibt keinen Klartext-Fallback.
+
+Wählen Sie eine ausgestellte Rechnung und dann **E-Mail-Versand prüfen**. Prüfen Sie Empfänger, Absender, Betreff, HTML-Nachricht, Klartextalternative und die angezeigte PDF-Revision. Erst nach aktivem Bestätigen können Sie **E-Mail jetzt senden** wählen. ClubManager hängt genau die gewählte, gespeicherte PDF-Revision an; die Rechnung wird für den Versand nicht neu berechnet. Die Standardnachricht ist fest vorgegeben und derzeit nicht anpassbar.
+
+Die Versandhistorie bleibt im Datenordner gespeichert. **Vom SMTP-Server angenommen** bedeutet nur, dass der ausgehende Mailserver die Nachricht angenommen hat; eine Zustellung oder das Lesen wird nicht bestätigt. Eine belegte SMTP-Ablehnung und ein Fehler vor der Annahme werden von einem unklaren Ergebnis unterschieden, etwa wenn die Verbindung nach möglicher Annahme abbricht. ClubManager wiederholt unklare oder fehlgeschlagene Versuche nicht automatisch. Eine manuelle Wiederholung verlangt eine neue Bestätigung und verwendet die PDF-Revision des ursprünglichen Versuchs. Kann die Historie nach einem Netzwerkversuch nicht gespeichert werden, meldet ClubManager dies ausdrücklich.
 
 Mit **Restbetrag vollständig bezahlen** erfassen Sie den gesamten offenen Betrag zum angegebenen Zahlungsdatum, ohne einen Betrag einzugeben. Schließen Sie zunächst eine laufende Bearbeitung eines Zahlungseintrags ab. Prüfen Sie den Betrag und das Datum in der Bestätigung: Nach der vollständigen Bezahlung sind alle Zahlungseinträge endgültig gesperrt.
 

@@ -462,6 +462,7 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     setValue('[data-invoice-field="recipient.street"]', 'Hauptstraße 1');
     setValue('[data-invoice-field="recipient.postalCode"]', '12345');
     setValue('[data-invoice-field="recipient.city"]', 'Musterstadt');
+    setValue('[data-invoice-field="recipient.email"]', 'alex@example.test');
     setValue('[data-invoice-item-field="description"]', 'Mitgliedsbeitrag');
     setValue('[data-invoice-item="0"][data-invoice-item-field="quantity"]', '2');
     setValue('[data-invoice-item="0"][data-invoice-item-field="unitPriceEuro"]', '3,50');
@@ -683,7 +684,9 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     return Array.from(pdf);
   })()`);
   assert.deepEqual(Buffer.from(downloaded), pdf, 'preview and download must use the issued PDF revision');
-  const calendarInvoiceId = await window.webContents.executeJavaScript(`(async () => {
+  let calendarInvoiceId = null;
+  if (calendarPort !== undefined) {
+    calendarInvoiceId = await window.webContents.executeJavaScript(`(async () => {
     const RealDate = Date;
     class FixedDate extends RealDate {
       constructor(...args) {
@@ -828,8 +831,8 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     }
     return record.invoice.id;
   })()`);
-  setInvoiceFeed('changed');
-  await window.webContents.executeJavaScript(`(async () => {
+    setInvoiceFeed('changed');
+    await window.webContents.executeJavaScript(`(async () => {
     const waitFor = async test => {
       for (let i = 0; i < 200; i++) {
         const value = await test();
@@ -853,7 +856,8 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
         record.invoice.servicePeriodEnd !== '2026-11-28') {
       throw new Error('Later changes to the calendar feed must not alter an existing invoice draft or its source snapshot');
     }
-  })()`);
+    })()`);
+  }
   return { id: issuance.id, pdf, number: issuance.number, calendarInvoiceId };
 }
 

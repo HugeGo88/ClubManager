@@ -82,7 +82,7 @@ settings.json in userData    user-selected data folder
   and directory opening, PDF CSS,
   meeting list/save/delete/export, invoice draft/settings/issuance/PDF
   preview/download, invoice payment recording/editing/deletion, opening exported
-  PDFs, reading existing meeting and letter
+  PDFs, folder-local SMTP settings, invoice email preview/send/history, reading existing meeting and letter
   PDFs for their resizable in-app previews and update installation.
   Add new privileged operations through an explicit preload method and
   main-process handler rather than exposing Node or unrestricted IPC.
@@ -171,6 +171,37 @@ settings.json in userData    user-selected data folder
   lock prevents concurrent saves, issuance and redesign of the same invoice.
   Number reservation uses exclusive file creation to avoid duplicate numbers
   across processes sharing the folder.
+  The optional recipient email address is stored with the invoice draft and
+  frozen on issuance; it is not printed in the invoice PDF. Invoice email
+  configuration (`email-settings.json`) is saved at the data-folder root and
+  contains only SMTP host, port, TLS mode, login name and sender identity.
+  Passwords are encrypted in the local Electron user-data directory through
+  `safeStorage`, keyed by a hash of the data-folder path; they are never written
+  to the shared folder, settings file or attempt history. Another computer
+  must configure its own local password. On Linux, only the libsecret and
+  KWallet secure-storage backends are accepted; unavailable or non-secure
+  backends fail closed without a plaintext fallback.
+  The invoice detail view can preview and send one issued invoice at a time.
+  The main process creates the fixed, escaped German HTML message and its
+  plain-text alternative, verifies the chosen saved PDF revision, and issues
+  a short-lived, one-use confirmation token bound to the active data folder,
+  invoice, revision and SMTP settings revision. The renderer displays the
+  recipient, sender, subject, both message forms and the selected revision;
+  sending also requires an explicit confirmation checkbox. Nodemailer attaches
+  the verified stored PDF bytes without recalculating the invoice.
+  Attempts live below `invoices/email-attempts/`, protected by an
+  inter-process lock. Each records the recipient, sender, subject, text body,
+  PDF revision, time, retry relation and outcome. A successful outcome means
+  SMTP acceptance only, never delivery or reading. Explicit SMTP rejections and
+  failures before acceptance are
+  distinguished from ambiguous network outcomes; interrupted pending attempts
+  are shown as unclear after restart. A retry is manual, requires the same
+  confirmation and preserves the original attempt's PDF revision. If history
+  cannot be written after a network operation, the UI reports that separately
+  and does not claim durable history. Send operations retain their captured
+  folder context when the active folder changes; they do not mutate another
+  folder's invoice state. This is a reusable main-process capability, not a
+  new sending surface in other modules.
   Prices are entered in euros but stored as integer cents; the shared invoice
   amount helpers calculate editor, list and document totals using exact
   decimal-to-cent rounding. Every position is rounded Half-up independently
@@ -184,8 +215,8 @@ settings.json in userData    user-selected data folder
   fixed to the EN-16931 outside-scope category; VAT calculation, cancellation
   and correction workflows are not implemented.
 - Manual payments are recorded per issued invoice as dated, positive integer-cent
-  entries stored in the invoice record; drafts reject payment recording, and an
-  email send is never required. Payments never change invoice facts, the issued
+  entries stored in the invoice record; drafts reject payment recording, and
+  payments are independent of email sending. Payments never change invoice facts, the issued
   snapshot, the XML or stored PDFs, and their sum may not exceed the invoice
   total — overpayments, zero and negative amounts are rejected on recording,
   editing and when reading stored records. Entries can be edited and deleted

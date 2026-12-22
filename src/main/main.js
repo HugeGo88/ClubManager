@@ -809,6 +809,9 @@ function registerHandlers() {
     return invoiceEmail.listAttempts(active, id);
   });
   ipcMain.handle('invoice-email:preview', async (event, id, revisionId, retryAttemptId, base) => {
+    for (const [token, confirmation] of emailConfirmations) {
+      if (confirmation.expiresAt < Date.now()) emailConfirmations.delete(token);
+    }
     const active = requireFolder();
     if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
     const preview = await invoiceEmail.preview(active, id, revisionId, retryAttemptId, {

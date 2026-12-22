@@ -96,24 +96,52 @@ test('refuses plaintext fallback and stores only encrypted local credentials', a
     fs.rm(otherFolder, { recursive: true, force: true })
   ]));
   const unavailable = {
-    isEncryptionAvailable: () => false,
+    isAsyncEncryptionAvailable: async () => false,
     getSelectedStorageBackend: () => 'basic_text',
-    encryptString: value => Buffer.from(value),
-    decryptString: value => value.toString()
+    encryptStringAsync: async value => Buffer.from(value),
+    decryptStringAsync: async value => ({ result: value.toString(), shouldReEncrypt: false })
   };
   await assert.rejects(credentials.setCredential(userData, folder, 'secret-password', unavailable), /betriebssystemgeschützte/);
   await assert.rejects(fs.access(credentials.credentialFile(userData)));
   const secureMock = {
-    isEncryptionAvailable: () => true,
+    isAsyncEncryptionAvailable: async () => true,
     getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptString: value => Buffer.from(`encrypted:${value}`),
-    decryptString: value => value.toString().replace(/^encrypted:/, '')
+    encryptStringAsync: async value => Buffer.from(`encrypted:${value}`),
+    decryptStringAsync: async value => ({
+      result: value.toString().replace(/^encrypted:/, ''), shouldReEncrypt: false
+    })
   };
   await credentials.setCredential(userData, folder, 'secret-password', secureMock);
   const stored = await fs.readFile(credentials.credentialFile(userData), 'utf8');
   assert.equal(stored.includes('secret-password'), false);
   assert.equal(await credentials.getCredential(userData, folder, secureMock), 'secret-password');
   assert.equal(await credentials.getCredential(userData, otherFolder, secureMock), null);
+});
+
+test('rolls back local credentials when shared SMTP settings cannot be saved', async t => {
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'clubmanager-email-rollback-'));
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'clubmanager-email-folder-'));
+  t.after(() => Promise.all([
+    fs.rm(userData, { recursive: true, force: true }),
+    fs.rm(folder, { recursive: true, force: true })
+  ]));
+  const secureMock = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    encryptStringAsync: async value => Buffer.from(`encrypted:${value}`),
+    decryptStringAsync: async value => ({
+      result: value.toString().replace(/^encrypted:/, ''), shouldReEncrypt: false
+    })
+  };
+  await credentials.setCredential(userData, folder, 'previous-password', secureMock);
+  const current = await email.loadSettings(folder);
+  await assert.rejects(email.saveSettings(folder, smtpSettings, current.revision, 'replacement-password', {
+    userData,
+    safeStorage: secureMock,
+    writeSettings: async () => { throw new Error('settings write failed'); }
+  }), /settings write failed/);
+  assert.equal(await credentials.getCredential(userData, folder, secureMock), 'previous-password');
+  assert.equal((await email.loadSettings(folder)).revision, null);
 });
 
 test('previews a specific issued PDF revision with escaped HTML and a plain-text alternative', async t => {
@@ -185,13 +213,30 @@ test('distinguishes explicit SMTP rejection from an ambiguous transport result',
     createTransport: createTransport(Object.assign(new Error('rejected'), { responseCode: 550 }))
   });
   assert.equal(rejected.attempt.status, 'rejected');
+  const failed = await email.send(folder, invoice.id, 'initial', null, {
+    confirmed: true,
+    settingsRevision: saved.revision,
+    createTransport: createTransport(Object.assign(new Error('connection refused'), {
+      command: 'CONN', code: 'ECONNREFUSED'
+    }))
+  });
+  assert.equal(failed.attempt.status, 'failed');
+  const timeout = await email.send(folder, invoice.id, 'initial', null, {
+    confirmed: true,
+    settingsRevision: saved.revision,
+    createTransport: createTransport(Object.assign(new Error('connection timed out'), {
+      command: 'CONN', code: 'ETIMEDOUT'
+    }))
+  });
+  assert.equal(timeout.attempt.status, 'failed');
   const unclear = await email.send(folder, invoice.id, 'initial', null, {
     confirmed: true,
     settingsRevision: saved.revision,
     createTransport: createTransport(new Error('connection ended'))
   });
   assert.equal(unclear.attempt.status, 'unclear');
-  assert.deepEqual((await email.listAttempts(folder, invoice.id)).map(attempt => attempt.status), ['rejected', 'unclear']);
+  assert.deepEqual((await email.listAttempts(folder, invoice.id)).map(attempt => attempt.status),
+    ['rejected', 'failed', 'failed', 'unclear']);
 });
 
 test('retries use the original PDF revision even after a redesign', async t => {

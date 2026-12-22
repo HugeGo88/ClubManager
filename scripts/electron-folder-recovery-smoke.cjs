@@ -185,6 +185,11 @@ async function invoiceRestartScenario(root) {
           record.issued.pdfRevisions?.length !== 2) {
         throw new Error('The restarted app must restore the issued, read-only invoice');
       }
+      const attempts = await window.club.listInvoiceEmailAttempts(record.invoice.id, { folder: ${JSON.stringify(folder)} });
+      if (attempts.length !== Number(${JSON.stringify(process.env.CLUBMANAGER_INVOICE_EMAIL_ATTEMPTS || '0')}) ||
+          !document.querySelector('.content')?.textContent.includes('Versandhistorie')) {
+        throw new Error('The invoice email history must be visible after restarting the app');
+      }
       const pdf = new Uint8Array(await window.club.readInvoicePdf(record.invoice.id, { folder: ${JSON.stringify(folder)} }));
       const previousPdf = new Uint8Array(await window.club.readInvoicePdf(
         record.invoice.id, { folder: ${JSON.stringify(folder)} }, record.issued.pdfRevisions[0].id));

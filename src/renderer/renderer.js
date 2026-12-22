@@ -258,7 +258,7 @@ function invoiceEditor(invoice) {
       <div class="row"><button type="button" class="action primary" data-action="confirm-invoice-email" ${!emailPreview.confirmed || (emailPreview.credentialRequired && !emailPreview.credentialAvailable) ? 'disabled' : ''}>E-Mail jetzt senden</button><button type="button" class="action" data-action="cancel-invoice-email">Abbrechen</button></div>`
       : `<p>Versand an: ${escape(invoice.recipient.email || 'Keine Empfängeradresse hinterlegt')}</p><div class="row"><button type="button" class="action primary" data-action="prepare-invoice-email">E-Mail-Versand prüfen</button></div>`}
     ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt =>
-      `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', unclear: 'Ergebnis unklar' })[attempt.status])}</strong> · ${escape(formatDate(attempt.createdAt.slice(0, 10)))} · ${escape(attempt.to)} · Revision ${escape(attempt.pdfRevisionId)}<p>${escape(attempt.result)}</p><button type="button" class="action" data-action="retry-invoice-email" data-attempt-id="${escape(attempt.id)}">Mit ursprünglicher PDF-Revision erneut prüfen</button></li>`
+      `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong> · ${escape(formatDate(attempt.createdAt.slice(0, 10)))} · ${escape(attempt.to)} · Revision ${escape(attempt.pdfRevisionId)}<p>${escape(attempt.result)}</p><button type="button" class="action" data-action="retry-invoice-email" data-attempt-id="${escape(attempt.id)}">Mit ursprünglicher PDF-Revision erneut prüfen</button></li>`
     ).join('')}</ol>` : '<p>Noch keine Versandversuche gespeichert.</p>'}
   </section>` : '';
   return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
@@ -2031,7 +2031,14 @@ async function run(action, target) {
       if (!preview?.confirmed) throw new Error('Bestätigen Sie zuerst, dass Sie Empfänger, Nachricht und PDF-Revision geprüft haben.');
       const folder = state.folder;
       const invoiceId = invoiceState.invoice?.id;
-      const result = await window.club.sendInvoiceEmail(preview.token, true);
+      let result;
+      try {
+        result = await window.club.sendInvoiceEmail(preview.token, true);
+      } catch (error) {
+        invoiceState.emailPreview = null;
+        await loadInvoiceEmailAttempts(invoiceId, folder).catch(() => {});
+        throw error;
+      }
       if (state.folder === folder && invoiceState.invoice?.id === invoiceId) {
         invoiceState.emailPreview = null;
         await loadInvoiceEmailAttempts(invoiceId, folder);

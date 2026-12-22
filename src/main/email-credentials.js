@@ -11,10 +11,29 @@ function credentialFile(userData) {
   return path.join(userData, 'email-credentials.json');
 }
 
-function requireSecureStorage(safeStorage) {
+async function snapshotCredentials(userData) {
+  try {
+    return await fs.readFile(credentialFile(userData));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function restoreCredentials(userData, snapshot) {
+  const file = credentialFile(userData);
+  if (snapshot === null) {
+    await fs.rm(file, { force: true });
+    return;
+  }
+  await fs.mkdir(userData, { recursive: true });
+  await atomicWrite(file, snapshot);
+}
+
+async function requireSecureStorage(safeStorage) {
   const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : null;
-  if (!safeStorage.isEncryptionAvailable() ||
-      (process.platform === 'linux' && !['gnome_libsecret', 'kwallet5', 'kwallet6'].includes(backend))) {
+  if (!await safeStorage.isAsyncEncryptionAvailable() ||
+      (process.platform === 'linux' && !['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(backend))) {
     throw new Error('Die betriebssystemgeschützte Passwortablage ist nicht verfügbar. Das Passwort wurde nicht gespeichert.');
   }
 }
@@ -42,17 +61,30 @@ async function hasCredential(userData, folder) {
 async function getCredential(userData, folder, safeStorage) {
   const record = (await readCredentials(userData))[credentialKey(folder)];
   if (record === undefined) return null;
-  requireSecureStorage(safeStorage);
+  await requireSecureStorage(safeStorage);
+  let decrypted;
   try {
-    return safeStorage.decryptString(Buffer.from(record, 'base64'));
+    decrypted = await safeStorage.decryptStringAsync(Buffer.from(record, 'base64'));
   } catch {
     throw new Error('Das gespeicherte E-Mail-Passwort kann mit diesem Betriebssystemkonto nicht entschlüsselt werden. Richten Sie es lokal neu ein.');
   }
+  if (decrypted.shouldReEncrypt) {
+    const records = await readCredentials(userData);
+    records[credentialKey(folder)] =
+      (await safeStorage.encryptStringAsync(decrypted.result)).toString('base64');
+    await atomicWrite(credentialFile(userData), `${JSON.stringify(records, null, 2)}\n`);
+  }
+  return decrypted.result;
 }
 
 async function setCredential(userData, folder, password, safeStorage) {
-  requireSecureStorage(safeStorage);
-  const encrypted = safeStorage.encryptString(password).toString('base64');
+  await requireSecureStorage(safeStorage);
+  let encrypted;
+  try {
+    encrypted = (await safeStorage.encryptStringAsync(password)).toString('base64');
+  } catch {
+    throw new Error('Die betriebssystemgeschützte Passwortablage ist nicht verfügbar. Das Passwort wurde nicht gespeichert.');
+  }
   const records = await readCredentials(userData);
   records[credentialKey(folder)] = encrypted;
   await fs.mkdir(userData, { recursive: true });
@@ -66,4 +98,7 @@ async function removeCredential(userData, folder) {
   await atomicWrite(credentialFile(userData), `${JSON.stringify(records, null, 2)}\n`);
 }
 
-module.exports = { credentialFile, getCredential, hasCredential, removeCredential, setCredential };
+module.exports = {
+  credentialFile, getCredential, hasCredential, removeCredential, restoreCredentials,
+  setCredential, snapshotCredentials
+};

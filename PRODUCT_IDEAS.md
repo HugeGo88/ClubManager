@@ -163,6 +163,10 @@ items are still open, partially implemented, or ongoing design goals.
   issuer and invoice snapshot and preventing edits after issuance (#41).
 - [x] Generate a local ZUGFeRD PDF with EN-16931 CII XML and an EPC GiroCode,
   store it with an integrity hash, and provide in-app preview and download (#41).
+- [x] Configure SMTP and sender identity per data folder, keep passwords in
+  operating-system-protected computer-local storage, and send a reviewed issued
+  invoice with a plain-text alternative and its selected stored PDF revision.
+  Persist SMTP attempt outcomes; sending is explicit and never automatic (#44).
 - [x] Build the issued invoice layout with HTML and shared PDF CSS.
 - [x] Import and reset a folder-local HTML invoice template with documented
   placeholders, safe generated positions and GiroCode blocks, and preview drafts
