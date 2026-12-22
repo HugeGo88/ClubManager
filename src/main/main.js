@@ -1,8 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { loadDataFolder: loadDataFolderBase, startupSequence, checkNetworkAvailable } = require('./startup');
 const invoiceDocument = require('./invoice-document');
+const invoiceEmail = require('./invoice-email');
+const emailCredentials = require('./email-credentials');
 const { createEpcQrCode } = require('./invoice-epc');
 
 app.commandLine.appendSwitch('lang', 'de-DE');
@@ -49,6 +52,7 @@ let allowWindowClose = false;
 let startupReady = Promise.resolve();
 let writeQueue = Promise.resolve();
 let downloadedUpdate = false;
+const emailConfirmations = new Map();
 
 function serializeWrite(operation) {
   const result = writeQueue.then(operation);
@@ -780,6 +784,66 @@ function registerHandlers() {
     });
   });
   ipcMain.handle('invoices:settings:get', () => folder ? invoices.loadInvoiceSettings(folder) : { settings: null, revision: null });
+  ipcMain.handle('email:settings:get', async () => {
+    if (!folder) return { settings: null, revision: null, credentialAvailable: false };
+    const [loaded, credentialAvailable] = await Promise.all([
+      invoiceEmail.loadSettings(folder),
+      emailCredentials.hasCredential(app.getPath('userData'), folder)
+    ]);
+    return { ...loaded, credentialAvailable };
+  });
+  ipcMain.handle('email:settings:set', (event, settings, password, clearPassword, base) => serializeWrite(async () => {
+    const active = requireFolder();
+    if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die E-Mail-Einstellungen neu.');
+    const saved = await invoiceEmail.saveSettings(active, settings, base.revision, password, {
+      userData: app.getPath('userData'), safeStorage, clearPassword
+    });
+    return {
+      ...saved,
+      credentialAvailable: await emailCredentials.hasCredential(app.getPath('userData'), active)
+    };
+  }));
+  ipcMain.handle('invoice-email:attempts', async (event, id, base) => {
+    const active = requireFolder();
+    if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
+    return invoiceEmail.listAttempts(active, id);
+  });
+  ipcMain.handle('invoice-email:preview', async (event, id, revisionId, retryAttemptId, base) => {
+    const active = requireFolder();
+    if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
+    const preview = await invoiceEmail.preview(active, id, revisionId, retryAttemptId, {
+      userData: app.getPath('userData')
+    });
+    if (folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Öffnen Sie die Rechnung erneut.');
+    const token = crypto.randomUUID();
+    emailConfirmations.set(token, {
+      folder: active, invoiceId: id, revisionId: preview.pdfRevisionId,
+      retryAttemptId: preview.retryAttemptId, settingsRevision: preview.settingsRevision,
+      expiresAt: Date.now() + 5 * 60 * 1000
+    });
+    return { ...preview, token };
+  });
+  ipcMain.handle('invoice-email:send', async (event, token, confirmed) => {
+    const confirmation = emailConfirmations.get(token);
+    emailConfirmations.delete(token);
+    if (!confirmation || confirmation.expiresAt < Date.now()) {
+      throw new Error('Die Versandbestätigung ist abgelaufen. Prüfen Sie Nachricht und PDF erneut.');
+    }
+    if (confirmed !== true) throw new Error('Bestätigen Sie den geprüften E-Mail-Versand ausdrücklich.');
+    if (folder !== confirmation.folder) {
+      throw new Error('Der aktive Datenordner hat sich geändert. Prüfen Sie die Nachricht erneut.');
+    }
+    return invoiceEmail.send(
+      confirmation.folder,
+      confirmation.invoiceId,
+      confirmation.revisionId,
+      confirmation.retryAttemptId,
+      {
+        confirmed, settingsRevision: confirmation.settingsRevision,
+        userData: app.getPath('userData'), safeStorage
+      }
+    );
+  });
   ipcMain.handle('invoice-template:get', () => folder
     ? documentCustomizations.customizationPath(folder, 'invoiceTemplate')
     : null);
