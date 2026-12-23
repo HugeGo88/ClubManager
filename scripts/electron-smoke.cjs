@@ -565,7 +565,26 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
       throw new Error('The dropdown must reveal the PDF creation action');
     }
     pdfAction.click();
-    await waitFor(() => document.querySelector('[data-action="preview-issued-invoice"]'));
+    try {
+      await waitFor(() => document.querySelector('[data-action="preview-issued-invoice"]'));
+    } catch (error) {
+      const invoices = await window.club.listInvoices().catch(listError => listError);
+      const issuedInvoice = Array.isArray(invoices)
+        ? invoices.find(item => item.invoice.id === savedInvoice.invoice.id)
+        : null;
+      throw new Error(error.message + '; invoice issuance diagnostics: ' + JSON.stringify({
+        notice: document.querySelector('.notice')?.textContent.trim() || null,
+        invoiceStatus: document.querySelector('.status')?.textContent.trim() || null,
+        bodyInert: document.body.inert,
+        issueActionPresent: Boolean(document.querySelector('[data-action="issue-invoice"]')),
+        previewActionPresent: Boolean(document.querySelector('[data-action="preview-issued-invoice"]')),
+        invoiceFound: Boolean(issuedInvoice),
+        invoiceIssued: Boolean(issuedInvoice?.issued),
+        invoiceNumber: issuedInvoice?.issued?.number || null,
+        pdfRevisionCount: issuedInvoice?.issued?.pdfRevisions?.length ?? null,
+        invoiceListError: invoices instanceof Error ? invoices.message : null
+      }));
+    }
     const issued = (await window.club.listInvoices()).find(item => item.issued);
     if (!issued || issued.issued.snapshot.totalCents !== 701 ||
         issued.issued.number !== 'ZUG-' + issued.invoice.invoiceDate.slice(0, 4) + '-0007' ||
