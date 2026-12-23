@@ -187,8 +187,9 @@ settings.json in userData    user-selected data folder
   backends fail closed without a plaintext fallback.
   General settings report unreadable SMTP configuration without displaying
   another folder's settings or preventing use of other modules.
-  An invoice draft can be released manually for download and payment, or it can
-  be reviewed for release by email. Email review prepares the exact PDF and a
+  For a saved draft, the primary E-Mail senden button opens email review;
+  its dropdown offers PDF erstellen for manual release without email.
+  Email review prepares the exact PDF and a
   proposed number without modifying the saved draft. Confirmation checks the
   draft and issuer snapshot, reserves that number, and persists the reviewed
   PDF and a provisional issued record (`emailReleasePending`) before SMTP.
@@ -225,8 +226,8 @@ settings.json in userData    user-selected data folder
   Prices are entered in euros but stored as integer cents; the shared invoice
   amount helpers calculate editor, list and document totals using exact
   decimal-to-cent rounding. Every position is rounded Half-up independently
-  before totals are summed. The HTML preview uses a sandboxed blob frame and
-  escapes all user values. Draft writes use SHA-256 revisions and
+  before totals are summed. The HTML renderer escapes all user values.
+  Draft writes use SHA-256 revisions and
   atomic replacement; stale or invalid writes are rejected with German errors.
   Issued PDFs and redesigns are generated locally from sanitized HTML, contain
   validated EN-16931 CII XML and an EPC GiroCode QR, and are checked with the
@@ -649,7 +650,8 @@ deterministic initialization-write failure and retry, guarded external refresh,
 stale-save reload recovery, and a full app restart
 using the same settings context.
 The focused invoice smoke command exercises invoice-template import and reset,
-custom CSS, draft preview, issuance, redesign, revision selection, validation of
+custom CSS, draft HTML rendering, the release dropdown, issuance, redesign,
+revision selection, validation of
 both actual PDFs, reload, preview/download, fresh-process revision checks and
 the payment workflow — partial payment, overpayment rejection, entry editing
 and deletion, the GiroCode warning, the permanent full-payment lock and its

@@ -247,13 +247,19 @@ function invoiceEditor(invoice) {
   const total = invoiceAmount(invoice.items);
   const pdfRevisions = issued ? issued.pdfRevisions : [];
   const selectedPdfRevision = invoiceState.selectedPdfRevision || pdfRevisions.at(-1)?.id;
+  const canRelease = !state.dirty && Boolean(invoiceState.revision);
   const toolbar = emailReleasePending ? '' : issued
     ? `<label>PDF-Revision<select data-invoice-pdf-revision>${pdfRevisions.map((revision, index) =>
       `<option value="${escape(revision.id)}" ${revision.id === selectedPdfRevision ? 'selected' : ''}>Revision ${index + 1}${index === pdfRevisions.length - 1 ? ' · aktuell' : ''} · ${escape(formatDate(revision.createdAt.slice(0, 10)))}</option>`
     ).join('')}</select></label>${button('redesign-invoice', 'Layout neu gestalten')}${button('preview-issued-invoice', 'PDF-Vorschau')}${button('download-invoice-pdf', 'PDF herunterladen')}`
-    : `${button('preview-invoice', 'HTML-Vorschau')}${canEdit ? `<button class="action" data-action="save-invoice">Rechnung speichern</button>
-      <button class="action" data-action="issue-invoice" ${state.dirty || !invoiceState.revision ? 'disabled' : ''}>Ohne E-Mail freigeben</button>
-      <button class="action primary" data-action="prepare-invoice-email" ${state.dirty || !invoiceState.revision ? 'disabled' : ''}>E-Mail-Versand prüfen</button>` : ''}`;
+    : canEdit ? `<button class="action" data-action="save-invoice">Rechnung speichern</button>
+      <div class="invoice-release">
+        <button type="button" class="action primary" data-action="prepare-invoice-email" ${canRelease ? '' : 'disabled'}>E-Mail senden</button>
+        ${canRelease ? `<details>
+          <summary class="invoice-release-toggle" aria-label="Weitere Rechnungsaktionen"></summary>
+          <button type="button" class="action invoice-release-option" data-action="issue-invoice">PDF erstellen</button>
+        </details>` : '<button type="button" class="action primary invoice-release-toggle" aria-label="Weitere Rechnungsaktionen" disabled></button>'}
+      </div>` : '';
   const showEmail = !emailReleasePending && (issued || emailPreview || invoiceState.emailAttempts.length);
   const emailPanel = showEmail ? `<section class="card"><h2>E-Mail-Versand</h2>
     ${emailPreview ? `<p><strong>Empfänger:</strong> ${escape(emailPreview.to)}</p>
@@ -268,7 +274,7 @@ function invoiceEditor(invoice) {
       <div class="row"><button type="button" class="action primary" data-action="confirm-invoice-email" ${!emailPreview.confirmed || (emailPreview.credentialRequired && !emailPreview.credentialAvailable) ? 'disabled' : ''}>E-Mail jetzt senden</button><button type="button" class="action" data-action="cancel-invoice-email">Abbrechen</button></div>`
       : issued ? `<label>Empfänger-E-Mail-Adresse<input type="email" autocomplete="email" maxlength="320" data-invoice-email-recipient value="${escape(invoiceState.emailRecipientInput ?? invoiceState.emailRecipient)}"></label>
       <p class="muted">Die Versandadresse wird separat gespeichert. Rechnung und PDF bleiben unverändert.</p>
-      <div class="row"><button type="button" class="action" data-action="save-invoice-email-recipient" ${invoiceEmailRecipientChanged() ? '' : 'disabled'}>Versandadresse speichern</button><button type="button" class="action primary" data-action="prepare-invoice-email" ${invoiceState.emailRecipient && !invoiceEmailRecipientChanged() ? '' : 'disabled'}>E-Mail-Versand prüfen</button></div>` : ''}
+      <div class="row"><button type="button" class="action" data-action="save-invoice-email-recipient" ${invoiceEmailRecipientChanged() ? '' : 'disabled'}>Versandadresse speichern</button><button type="button" class="action primary" data-action="prepare-invoice-email" ${invoiceState.emailRecipient && !invoiceEmailRecipientChanged() ? '' : 'disabled'}>E-Mail senden</button></div>` : ''}
     ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt => {
       const time = new Date(attempt.createdAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
       return `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong>
@@ -2135,14 +2141,6 @@ async function run(action, target) {
       setMessage(`Rechnung ${result.issued.number} wurde ausgestellt und unveränderlich gespeichert.`);
       break;
     }
-    case 'preview-invoice': {
-      const html = await window.club.previewInvoiceHtml(invoiceState.invoice, { folder: state.folder });
-      if (invoiceState.preview.url) URL.revokeObjectURL(invoiceState.preview.url);
-      invoiceState.preview.url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-      invoiceState.preview.error = false;
-      invoiceState.preview.open = true;
-      break;
-    }
     case 'redesign-invoice': {
       const result = await window.club.redesignInvoice(
         invoiceState.invoice.id, invoiceState.revision, { folder: state.folder });
@@ -2716,6 +2714,8 @@ async function run(action, target) {
 }
 
 document.addEventListener('click', async event => {
+  const releaseMenu = app.querySelector('.invoice-release details[open]');
+  if (releaseMenu && !releaseMenu.contains(event.target)) releaseMenu.open = false;
   const target = event.target.closest('button');
   if (!target || target.disabled || target.closest('.folder-switch-dialog, .confirmation-dialog') ||
       target.matches('[data-attendance-edit], [data-attendance-pill], [data-attendance-move]')) return;
@@ -2839,6 +2839,12 @@ function stopPreviewResize(event) {
 app.addEventListener('pointerup', stopPreviewResize);
 app.addEventListener('pointercancel', stopPreviewResize);
 app.addEventListener('keydown', event => {
+  const releaseMenu = event.target.closest('.invoice-release details[open]');
+  if (event.key === 'Escape' && releaseMenu) {
+    releaseMenu.open = false;
+    releaseMenu.querySelector('summary').focus();
+    return;
+  }
   if (event.key === 'Enter' && event.target.matches('.meeting-task-responsible')) event.preventDefault();
   if (!event.target.matches('[data-preview-splitter]')) return;
   const stage = app.querySelector('.meeting-stage');

@@ -526,20 +526,15 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     if ((await window.club.listInvoices())[0].invoice.recipient.countryCode !== 'AT') {
       throw new Error('Editing a draft must preserve its existing recipient country code');
     }
-    document.querySelector('[data-action="preview-invoice"]').click();
-    await waitFor(() => document.querySelector('.preview-pane iframe'));
-    const iframe = document.querySelector('.preview-pane iframe');
-    await waitFor(() => iframe.contentDocument?.body?.textContent.includes('7,01 €'));
-    const text = iframe.contentDocument.body.textContent;
-    if (!text.includes('Alex <Script>') || !text.includes('7,00 €') || !text.includes('0,01 €') ||
-        iframe.contentDocument.querySelector('script') ||
-        iframe.contentDocument.querySelector('main')?.className !== 'invoice-smoke-a' ||
-        ![...iframe.contentDocument.querySelectorAll('style')].some(style =>
+    const previewHtml = await window.club.previewInvoiceHtml((await window.club.listInvoices())[0].invoice, { folder });
+    const preview = new DOMParser().parseFromString(previewHtml, 'text/html');
+    const text = preview.body.textContent;
+    if (!text.includes('Alex <Script>') || !text.includes('7,01 €') || !text.includes('7,00 €') || !text.includes('0,01 €') ||
+        preview.querySelector('script') || preview.querySelector('main')?.className !== 'invoice-smoke-a' ||
+        ![...preview.querySelectorAll('style')].some(style =>
           style.textContent.includes('.invoice-smoke-a { color: rgb(1, 2, 3); }'))) {
-      throw new Error('The invoice HTML preview must show escaped recipient and rounded amounts');
+      throw new Error('The invoice HTML must contain the escaped recipient and rounded amounts');
     }
-    document.querySelector('[data-action="close-preview"]').click();
-    await waitFor(() => !document.querySelector('.preview-pane'));
     const currentSettings = await window.club.getInvoiceSettings();
     const savedSettings = await window.club.saveInvoiceSettings({
       ...currentSettings.settings,
@@ -557,7 +552,19 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
       invoiceStartNumber: 7
     }, { folder, revision: currentSettings.revision });
     if (savedSettings.conflict) throw new Error(savedSettings.conflict);
-    document.querySelector('[data-action="issue-invoice"]').click();
+    const release = document.querySelector('.invoice-release');
+    const dropdown = release.querySelector('details');
+    const pdfAction = dropdown.querySelector('[data-action="issue-invoice"]');
+    if (release.querySelector('[data-action="prepare-invoice-email"]')?.textContent !== 'E-Mail senden' ||
+        document.querySelector('[data-action="preview-invoice"]') ||
+        dropdown.open || pdfAction.checkVisibility()) {
+      throw new Error('Email must be the primary action, with PDF creation in the closed dropdown and no HTML preview button');
+    }
+    dropdown.querySelector('summary').click();
+    if (!dropdown.open || !pdfAction.checkVisibility() || pdfAction.textContent !== 'PDF erstellen') {
+      throw new Error('The dropdown must reveal the PDF creation action');
+    }
+    pdfAction.click();
     await waitFor(() => document.querySelector('[data-action="preview-issued-invoice"]'));
     const issued = (await window.club.listInvoices()).find(item => item.issued);
     if (!issued || issued.issued.snapshot.totalCents !== 701 ||
@@ -912,6 +919,7 @@ async function invoicePaymentSmoke(window) {
     } catch (error) {
       if (!error.message.includes('Der aktive Datenordner hat sich geändert')) throw error;
     }
+    document.querySelector('.invoice-release summary').click();
     document.querySelector('[data-action="issue-invoice"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('[data-invoice-payment-status]'));
     const paymentDate = saved.invoice.invoiceDate;

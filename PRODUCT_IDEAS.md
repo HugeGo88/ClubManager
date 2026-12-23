@@ -158,7 +158,7 @@ items are still open, partially implemented, or ongoing design goals.
   invoice's details alongside or in a detail pane, with the recipient name and
   optional company in the list (#40).
 - [x] Enter invoice unit prices in euros and show rounded position totals and
-  the overall amount in the draft editor and HTML preview.
+  the overall amount in the draft editor.
 - [x] Issue invoices with a per-folder prefix and annual sequence, freezing the
   issuer and invoice snapshot and preventing edits after issuance (#41).
 - [x] Generate a local ZUGFeRD PDF with EN-16931 CII XML and an EPC GiroCode,
@@ -172,8 +172,7 @@ items are still open, partially implemented, or ongoing design goals.
   Persist SMTP attempt outcomes; sending is explicit and never automatic (#44).
 - [x] Build the issued invoice layout with HTML and shared PDF CSS.
 - [x] Import and reset a folder-local HTML invoice template with documented
-  placeholders, safe generated positions and GiroCode blocks, and preview drafts
-  with that template.
+  placeholders, safe generated positions and GiroCode blocks.
 - [x] Deliberately redesign issued invoices without changing their number or
   factual/XML contents; preserve selectable, integrity-checked PDF revisions
   across app restarts.
