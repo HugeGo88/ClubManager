@@ -650,6 +650,9 @@ and configuration recovery, relinking, non-destructive unregister, a
 deterministic initialization-write failure and retry, guarded external refresh,
 stale-save reload recovery, and a full app restart
 using the same settings context.
+If invoice issuance times out in the broader Electron smoke suite, the failure
+includes the visible notice, invoice status, action visibility and persisted
+issuance/PDF revision state to aid diagnosis.
 The focused invoice smoke command exercises invoice-template import and reset,
 custom CSS, draft HTML rendering, the release dropdown, issuance, redesign,
 revision selection, validation of
