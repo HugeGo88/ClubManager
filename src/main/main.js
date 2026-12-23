@@ -819,15 +819,24 @@ function registerHandlers() {
     }
     const active = requireFolder();
     if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
-    const preview = await invoiceEmail.preview(active, id, revisionId, retryAttemptId, {
-      userData: app.getPath('userData')
-    });
+    if (base.draftRevision !== undefined && (retryAttemptId || revisionId)) {
+      throw new Error('Prüfen Sie die Freigabe des Entwurfs als neuen Versand.');
+    }
+    const options = { userData: app.getPath('userData') };
+    const draftRelease = base.draftRevision !== undefined
+      ? await invoiceEmail.previewRelease(active, id, base.draftRevision, snapshot => generateInvoiceArtifact(active, snapshot), options)
+      : null;
+    const preview = draftRelease?.preview ?? await invoiceEmail.preview(active, id, revisionId, retryAttemptId, options);
     if (folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Öffnen Sie die Rechnung erneut.');
+    for (const [token, confirmation] of emailConfirmations) {
+      if (confirmation.folder === active && confirmation.invoiceId === id) emailConfirmations.delete(token);
+    }
     const token = crypto.randomUUID();
     emailConfirmations.set(token, {
       folder: active, invoiceId: id, revisionId: preview.pdfRevisionId,
       retryAttemptId: preview.retryAttemptId, settingsRevision: preview.settingsRevision,
       recipient: preview.to,
+      draftRelease,
       expiresAt: Date.now() + 5 * 60 * 1000
     });
     return { ...preview, token };
@@ -842,14 +851,15 @@ function registerHandlers() {
     if (folder !== confirmation.folder) {
       throw new Error('Der aktive Datenordner hat sich geändert. Prüfen Sie die Nachricht erneut.');
     }
+    const options = { confirmed, userData: app.getPath('userData'), safeStorage };
+    if (confirmation.draftRelease) return invoiceEmail.release(confirmation.folder, confirmation.draftRelease, options);
     return invoiceEmail.send(
       confirmation.folder,
       confirmation.invoiceId,
       confirmation.revisionId,
       confirmation.retryAttemptId,
       {
-        confirmed, settingsRevision: confirmation.settingsRevision, expectedRecipient: confirmation.recipient,
-        userData: app.getPath('userData'), safeStorage
+        ...options, settingsRevision: confirmation.settingsRevision, expectedRecipient: confirmation.recipient
       }
     );
   });

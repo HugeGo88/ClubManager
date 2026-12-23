@@ -2,6 +2,7 @@ process.env.TZ = 'Europe/Berlin';
 
 const { app, dialog, safeStorage } = require('electron');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const os = require('node:os');
@@ -142,6 +143,76 @@ function extractAttachedPdf(message) {
     throw new Error('The SMTP message did not contain a PDF attachment.');
   }
   return Buffer.from(message.slice(bodyStart + 4, boundaryStart).replace(/\s/g, ''), 'base64');
+}
+
+async function invoiceEmailReleaseSmoke(window, server, folder, source) {
+  const invoice = { ...source, id: randomUUID(),
+    recipient: { ...source.recipient, name: 'Freigabetest', email: 'release@example.test' } };
+  const base = { folder };
+  await window.webContents.executeJavaScript(
+    `window.club.saveInvoice(${JSON.stringify(invoice)}, null, ${JSON.stringify(base)})`);
+  const screen = `async test => {
+    for (let i = 0; i < 400; i++) {
+      if (!document.body.inert && test()) return;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('Timed out waiting for the invoice release UI');
+  }`;
+  server.setMode('reject');
+  const before = server.sessions.length;
+  await window.webContents.executeJavaScript(`(async () => {
+    const waitFor = ${screen};
+    document.querySelector('[data-view="invoices"]').click();
+    const draft = () => document.querySelector('[data-action="select-invoice"][data-id="${invoice.id}"]');
+    await waitFor(draft);
+    draft().click();
+    await waitFor(() => document.querySelector('[data-action="prepare-invoice-email"]:enabled'));
+    if (document.querySelector('[data-action="download-invoice-pdf"]')) {
+      throw new Error('A draft must not offer a final PDF download');
+    }
+    document.querySelector('[data-action="prepare-invoice-email"]').click();
+    await waitFor(() => document.querySelector('[data-email-confirm]'));
+    if (!document.querySelector('[data-action="confirm-invoice-email"]').disabled) {
+      throw new Error('Invoice release must require explicit confirmation');
+    }
+  })()`);
+  assert.equal(server.sessions.length, before, 'Draft preview alone must not send');
+
+  const confirm = `() => {
+    const checkbox = document.querySelector('[data-email-confirm]');
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('[data-action="confirm-invoice-email"]').click();
+  }`;
+  await window.webContents.executeJavaScript(`(async () => {
+    const waitFor = ${screen};
+    (${confirm})();
+    await waitFor(() => document.querySelector('.notice.error')?.textContent.includes('Die Rechnung bleibt ein Entwurf'));
+    const due = document.querySelector('[data-invoice-field="dueDate"]:enabled');
+    if (!due) throw new Error('A rejection must leave the draft editable');
+    due.value = '2027-01-15';
+    due.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-action="save-invoice"]').click();
+    await waitFor(() => document.querySelector('[data-action="prepare-invoice-email"]:enabled'));
+  })()`);
+
+  server.setMode('accept');
+  await window.webContents.executeJavaScript(`(async () => {
+    const waitFor = ${screen};
+    document.querySelector('[data-action="prepare-invoice-email"]').click();
+    await waitFor(() => document.querySelector('[data-email-confirm]'));
+    (${confirm})();
+    await waitFor(() => document.querySelector('.notice')?.textContent.includes('Die Rechnung wurde freigegeben'));
+    if (!document.querySelector('[data-invoice-field="dueDate"]:disabled') ||
+        !document.querySelector('[data-action="download-invoice-pdf"]')) {
+      throw new Error('SMTP acceptance must lock the reviewed invoice and enable PDF download');
+    }
+  })()`);
+  assert.equal(server.sessions.length, before + 2);
+  assert.equal(server.sessions.at(-1).envelopeTo, 'release@example.test');
+  const pdf = Buffer.from(await window.webContents.executeJavaScript(
+    `window.club.readInvoicePdf(${JSON.stringify(invoice.id)}, ${JSON.stringify(base)})`));
+  assert.deepEqual(extractAttachedPdf(server.sessions.at(-1).message), pdf);
 }
 
 async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
@@ -369,6 +440,7 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
       document.querySelector('[data-view="settings"]').click();
       await waitFor(() => host()?.value === '127.0.0.1');
     })()`);
+    await invoiceEmailReleaseSmoke(window, server, folder, invoice.invoice);
     return restoredHistory.length;
   } finally {
     await server.close();

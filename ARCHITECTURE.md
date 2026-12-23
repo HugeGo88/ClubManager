@@ -163,8 +163,8 @@ settings.json in userData    user-selected data folder
   The invoice list shows the recipient name followed by the optional company.
   Recipient and issuer country codes are not editable in the UI: new values
   default to DE, while existing codes are preserved on edits and issuance.
-  The first PDF remains at `<invoice-id>.pdf`; later revisions use
-  `<invoice-id>-<revision-id>.pdf`. The issued record keeps stable revision IDs,
+  The first manually released PDF remains at `<invoice-id>.pdf`; email release
+  and layout revisions use `<invoice-id>-<revision-id>.pdf`. The issued record keeps stable revision IDs,
   hashes and creation times, and points to the latest revision. PDF bytes are
   SHA-256 checked when any revision is previewed or downloaded. A failed
   redesign removes only its uncommitted file and leaves the record and earlier
@@ -187,7 +187,19 @@ settings.json in userData    user-selected data folder
   backends fail closed without a plaintext fallback.
   General settings report unreadable SMTP configuration without displaying
   another folder's settings or preventing use of other modules.
-  The invoice detail view can preview and send one issued invoice at a time.
+  An invoice draft can be released manually for download and payment, or it can
+  be reviewed for release by email. Email review prepares the exact PDF and a
+  proposed number without modifying the saved draft. Confirmation checks the
+  draft and issuer snapshot, reserves that number, and persists the reviewed
+  PDF and a provisional issued record (`emailReleasePending`) before SMTP.
+  A competing edit, new issuance, export or send cannot use the provisional
+  record while the invoice lock is held. A proven rejection or pre-acceptance
+  failure restores the editable draft and releases the provisional number
+  while retaining the attempt history. Its discarded PDF cannot be retried.
+  Acceptance or uncertainty keeps the exact issued revision. A crash after
+  recording the provisional release conservatively leaves the invoice locked;
+  its saved PDF becomes available once the stale invoice lock expires.
+  The invoice detail view can preview and send one invoice at a time.
   The main process creates the fixed, escaped German HTML message and its
   plain-text alternative, verifies the chosen saved PDF revision, and issues
   a short-lived, one-use confirmation token bound to the active data folder,
@@ -647,6 +659,9 @@ including the alternative message formats and saved PDF bytes, rejection,
 unclear outcomes, manual retries, folder isolation and history after restart.
 It also verifies saving a missing dispatch address after issuance, without
 changing the invoice or attachment, and reusing it after restart.
+Draft email release verifies that preview alone does not send, that SMTP
+rejection permits editing, and that SMTP acceptance locks the invoice and
+preserves the exact attachment.
 The pull-request workflow runs both suites, checks the smoke-test scripts for
 unused variables and syntax, and forbids browser-native alert, confirm, prompt
 and beforeunload prompts in renderer source. It provides a virtual display for

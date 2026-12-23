@@ -188,6 +188,7 @@ function invoiceRecord(folder, invoiceId) {
     const record = records.find(item => item.invoice.id === invoiceId);
     if (!record) throw new Error('Die Rechnung wurde nicht gefunden.');
     if (!record.issued) throw new Error('Rechnungsentwürfe können nicht versandt werden.');
+    if (record.emailReleasePending) throw new Error('Der Versand zur Freigabe der Rechnung läuft noch.');
     return record;
   });
 }
@@ -246,6 +247,10 @@ async function preview(folder, invoiceId, revisionId, retryAttemptId, options = 
   const selectedRevision = revisionId ?? record.issued.pdfRevisions.at(-1)?.id;
   const message = buildMessage(record, settingsResult.settings, selectedRevision, retry?.to);
   await invoices.readInvoicePdf(folder, invoiceId, selectedRevision);
+  return reviewMessage(folder, message, settingsResult, retry?.id ?? null, attempts, options);
+}
+
+async function reviewMessage(folder, message, settingsResult, retryAttemptId, attempts, options) {
   const credentialAvailable = options.userData
     ? await credentials.hasCredential(options.userData, folder)
     : false;
@@ -254,9 +259,17 @@ async function preview(folder, invoiceId, revisionId, retryAttemptId, options = 
     settingsRevision: settingsResult.revision,
     credentialRequired: Boolean(settingsResult.settings.username),
     credentialAvailable,
-    retryAttemptId: retry?.id ?? null,
+    retryAttemptId,
     attempts
   };
+}
+
+async function previewRelease(folder, invoiceId, revision, generateArtifact, options = {}) {
+  const settingsResult = await loadSettings(folder);
+  const prepared = await invoices.prepareEmailRelease(folder, invoiceId, revision, generateArtifact);
+  const message = buildMessage(prepared, settingsResult.settings, prepared.issued.pdfRevisions[0].id);
+  const preview = await reviewMessage(folder, message, settingsResult, null, await listAttempts(folder, invoiceId), options);
+  return { prepared, preview };
 }
 
 function makeTransport(settings, password) {
@@ -270,12 +283,17 @@ function makeTransport(settings, password) {
   });
 }
 
-async function send(folder, invoiceId, revisionId, retryAttemptId, options = {}) {
+async function confirmSettings(folder, options) {
   if (options.confirmed !== true) throw new Error('Bestätigen Sie den geprüften E-Mail-Versand ausdrücklich.');
   const settingsResult = await loadSettings(folder);
   if ((settingsResult.revision ?? null) !== (options.settingsRevision ?? null)) {
     throw new Error('Die E-Mail-Einstellungen haben sich seit der Vorschau geändert. Prüfen Sie die Nachricht erneut.');
   }
+  return settingsResult.settings;
+}
+
+async function send(folder, invoiceId, revisionId, retryAttemptId, options = {}) {
+  const settings = await confirmSettings(folder, options);
   const record = await invoiceRecord(folder, invoiceId);
   const attempts = await listAttempts(folder, invoiceId);
   const retry = retryAttemptId && attempts.find(attempt => attempt.id === retryAttemptId);
@@ -283,17 +301,35 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
   if (retry && retry.pdfRevisionId !== revisionId) {
     throw new Error('Eine Wiederholung muss die ursprüngliche PDF-Revision verwenden.');
   }
-  const message = buildMessage(record, settingsResult.settings, revisionId, retry?.to);
+  const message = buildMessage(record, settings, revisionId, retry?.to);
   if (options.expectedRecipient !== undefined && message.to !== options.expectedRecipient) {
     throw new Error('Die Versandadresse hat sich seit der Vorschau geändert. Prüfen Sie die Nachricht erneut.');
   }
   const pdf = await invoices.readInvoicePdf(folder, invoiceId, revisionId);
-  const password = settingsResult.settings.username
+  const password = await readPassword(folder, settings, options);
+  return sendMessage(folder, invoiceId, record.issued.number, message, pdf, settings, password, retry?.id ?? null, options);
+}
+
+async function release(folder, { prepared, preview }, options = {}) {
+  const settings = await confirmSettings(folder, { ...options, settingsRevision: preview.settingsRevision });
+  const password = await readPassword(folder, settings, options);
+  const message = buildMessage(prepared, settings, preview.pdfRevisionId);
+  return invoices.releaseByEmail(folder, prepared, onNetworkAttempt => sendMessage(
+    folder, prepared.invoice.id, prepared.issued.number, message, prepared.pdf, settings, password, null,
+    options, onNetworkAttempt));
+}
+
+async function readPassword(folder, settings, options) {
+  const password = settings.username
     ? await credentials.getCredential(options.userData, folder, options.safeStorage)
     : null;
-  if (settingsResult.settings.username && password === null) {
+  if (settings.username && password === null) {
     throw new Error('Richten Sie das SMTP-Passwort lokal für diesen Datenordner ein.');
   }
+  return password;
+}
+
+async function sendMessage(folder, invoiceId, number, message, pdf, settings, password, retryAttemptId, options, onNetworkAttempt) {
   const attempt = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
@@ -302,13 +338,19 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
     subject: message.subject,
     text: message.text,
     pdfRevisionId: message.pdfRevisionId,
-    retryOf: retry?.id ?? null,
+    retryOf: retryAttemptId,
     status: 'pending',
     result: 'Der Versand läuft.'
   };
-  await updateAttempts(folder, invoiceId, existing => [...existing, attempt]);
-  const transport = (options.createTransport ?? makeTransport)(settingsResult.settings, password);
+  const transport = (options.createTransport ?? makeTransport)(settings, password);
   try {
+    await updateAttempts(folder, invoiceId, existing => [...existing, attempt]);
+  } catch (error) {
+    transport.close();
+    throw error;
+  }
+  try {
+    onNetworkAttempt?.();
     const result = await transport.sendMail({
       from: message.from,
       to: message.to,
@@ -316,7 +358,7 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
       text: message.text,
       html: message.html,
       attachments: [{
-        filename: `${record.issued.number}.pdf`,
+        filename: `${number}.pdf`,
         content: pdf,
         contentType: 'application/pdf'
       }]
@@ -369,4 +411,7 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
   }
 }
 
-module.exports = { DEFAULT_SETTINGS, loadSettings, saveSettings, saveRecipient, listAttempts, preview, send, validateSettings };
+module.exports = {
+  DEFAULT_SETTINGS, loadSettings, saveSettings, saveRecipient, listAttempts, preview, send,
+  previewRelease, release, validateSettings
+};

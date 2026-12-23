@@ -40,7 +40,7 @@ function draft(overrides = {}) {
   };
 }
 
-async function issuedFolder(t, recipientEmail = 'alex@example.test') {
+async function savedDraft(t, recipientEmail = 'alex@example.test') {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'clubmanager-invoice-email-'));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));
   await initializeFolder(folder);
@@ -58,12 +58,83 @@ async function issuedFolder(t, recipientEmail = 'alex@example.test') {
   }, invoiceSettings.revision);
   const invoice = draft({ recipient: { ...draft().recipient, email: recipientEmail } });
   const revision = await invoices.saveInvoice(folder, invoice, null);
+  return { folder, invoice, revision };
+}
+
+async function issuedFolder(t, recipientEmail) {
+  const { folder, invoice, revision } = await savedDraft(t, recipientEmail);
   const issued = await invoices.issueInvoice(folder, invoice.id, revision, async () => ({
     pdf: Buffer.from('%PDF-original-revision'),
     xml: '<Invoice />'
   }));
   return { folder, invoice, issued };
 }
+
+test('a rejected email release leaves the draft editable; acceptance or uncertainty locks the exact sent PDF', async t => {
+  for (const outcome of ['rejected', 'accepted', 'unclear']) {
+    const { folder, invoice, revision } = await savedDraft(t);
+    await configure(folder);
+    const pdf = Buffer.from(`%PDF-${outcome}`);
+    const prepared = await email.previewRelease(folder, invoice.id, revision,
+      async () => ({ pdf, xml: '<Invoice />' }));
+    assert.equal((await invoices.listInvoices(folder))[0].issued, undefined);
+    assert.deepEqual(await email.listAttempts(folder, invoice.id), []);
+    let attachment;
+    let concurrentChecks;
+    const result = await email.release(folder, prepared, {
+      confirmed: true,
+      createTransport: () => ({
+        async sendMail(message) {
+          attachment = message.attachments[0].content;
+          concurrentChecks = await Promise.allSettled([
+            assert.rejects(invoices.saveInvoice(folder, invoice, revision), /anderen ClubManager/),
+            assert.rejects(invoices.readInvoicePdf(folder, invoice.id), /Versand.*läuft/),
+            invoices.listInvoices(folder).then(([record]) => assert.equal(record.emailReleasePending, true))
+          ]);
+          if (outcome === 'rejected') throw Object.assign(new Error(), { responseCode: 550 });
+          if (outcome === 'unclear') throw new Error('connection closed after DATA');
+          return { accepted: [message.to], rejected: [] };
+        },
+        close() {}
+      })
+    });
+    assert.deepEqual(attachment, pdf);
+    for (const check of concurrentChecks) if (check.status === 'rejected') throw check.reason;
+    assert.equal(result.attempt.status, outcome);
+    assert.equal((await email.listAttempts(folder, invoice.id))[0].status, outcome);
+    if (outcome === 'rejected') {
+      assert.equal((await invoices.listInvoices(folder))[0].issued, undefined);
+      await invoices.saveInvoice(folder, { ...invoice, dueDate: '2026-12-09' }, revision);
+    } else {
+      await assert.rejects(invoices.saveInvoice(folder, invoice, revision), /ausgestellte Rechnung/);
+      assert.deepEqual(await invoices.readInvoicePdf(folder, invoice.id), pdf);
+    }
+  }
+});
+
+test('a history write error after SMTP acceptance keeps the released invoice and its PDF', async t => {
+  const { folder, invoice, revision } = await savedDraft(t);
+  await configure(folder);
+  const pdf = Buffer.from('%PDF-accepted');
+  const prepared = await email.previewRelease(folder, invoice.id, revision, async () => ({ pdf, xml: '<Invoice />' }));
+  const history = path.join(folder, 'invoices', 'email-attempts', `${invoice.id}.json`);
+  const backup = `${history}.bak`;
+  await assert.rejects(email.release(folder, prepared, {
+    confirmed: true, createTransport: () => ({
+      async sendMail(message) {
+        await fs.rename(history, backup);
+        await fs.mkdir(history);
+        return { accepted: [message.to], rejected: [] };
+      },
+      close() {}
+    })
+  }), /hat die Nachricht angenommen, aber die Versandhistorie konnte nicht gespeichert werden.*Rechnungsfassung bleibt gesperrt/);
+  await fs.rmdir(history);
+  await fs.rename(backup, history);
+  assert.equal((await email.listAttempts(folder, invoice.id))[0].status, 'unclear');
+  await assert.rejects(invoices.saveInvoice(folder, invoice, revision), /ausgestellte Rechnung/);
+  assert.deepEqual(await invoices.readInvoicePdf(folder, invoice.id), pdf);
+});
 
 async function configure(folder, overrides = {}) {
   const current = await email.loadSettings(folder);
