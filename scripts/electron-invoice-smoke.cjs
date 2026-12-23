@@ -12,7 +12,6 @@ const { spawn } = require('node:child_process');
 const { invoiceDraftSmoke, invoicePaymentSmoke } = require('./electron-smoke.cjs');
 
 let root;
-let invoiceStatisticsSmoke;
 process.on('exit', () => {
   if (root) fsSync.rmSync(root, { recursive: true, force: true });
 });
@@ -216,80 +215,45 @@ async function invoiceEmailReleaseSmoke(window, server, folder, source) {
   assert.deepEqual(extractAttachedPdf(server.sessions.at(-1).message), pdf);
 }
 
-async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
-  const server = await startSmtpTestServer();
-  try {
-    const current = await window.webContents.executeJavaScript('window.club.getEmailSettings()');
-    const secureBackend = await safeStorage.isAsyncEncryptionAvailable() &&
-      (process.platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend()));
-    const settings = {
-      ...current.settings,
-      host: '127.0.0.1',
-      port: server.port,
-      tlsMode: 'none',
-      username: secureBackend ? 'clubmanager-smoke' : '',
-      senderName: 'Testverein',
-      senderEmail: 'verein@example.test'
+async function invoiceStatisticsSmoke(window, folder, secondFolder) {
+  const firstId = randomUUID();
+  const paidId = randomUUID();
+  const draftId = randomUUID();
+  const januaryId = randomUUID();
+  const paymentId = randomUUID();
+  function record(id, invoiceDate, dueDate, issued, payments = []) {
+    return {
+      version: 1,
+      invoice: {
+        id, invoiceDate, dueDate, serviceDate: invoiceDate, servicePeriodStart: '', servicePeriodEnd: '',
+        recipient: { name: 'Statistik', company: '', street: 'Weg 1', postalCode: '12345', city: 'Ort' },
+        items: [{ description: 'Leistung', quantity: '1', unit: 'Stück', unitPriceCents: 10000 }]
+      },
+      ...(issued ? { issued: { number: 'RE-2001-1', pdfRevision: 'a'.repeat(64), issuedAt: '2001-12-01T12:00:00Z', snapshot: {} } } : {}),
+      ...(payments.length ? { payments } : {})
     };
-    let saved;
-    if (secureBackend) {
-      saved = await window.webContents.executeJavaScript(`window.club.saveEmailSettings(
-        ${JSON.stringify(settings)}, 'smtp-local-test-password', false,
-        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`);
-      const contents = await fs.readFile(path.join(userData, 'email-credentials.json'), 'utf8');
-      assert.equal(contents.includes('smtp-local-test-password'), false, 'SMTP passwords must not be written in plaintext');
-      const encrypted = Object.values(JSON.parse(contents))[0];
-      assert.equal((await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))).result, 'smtp-local-test-password');
-    } else {
-      await assert.rejects(window.webContents.executeJavaScript(`window.club.saveEmailSettings(
-        ${JSON.stringify({ ...settings, username: 'clubmanager-smoke' })}, 'smtp-local-test-password', false,
-        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`),
-      /betriebssystemgeschützte Passwortablage/);
-      await assert.rejects(fs.access(path.join(userData, 'email-credentials.json')));
-      saved = await window.webContents.executeJavaScript(`window.club.saveEmailSettings(
-        ${JSON.stringify(settings)}, '', false,
-        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`);
-    }
-
-    invoiceStatisticsSmoke = async (window, folder, secondFolder) => {
-      const firstId = randomUUID();
-      const paidId = randomUUID();
-      const draftId = randomUUID();
-      const januaryId = randomUUID();
-      const paymentId = randomUUID();
-      function record(id, invoiceDate, dueDate, issued, payments = []) {
-        return {
-          version: 1,
-          invoice: {
-            id, invoiceDate, dueDate, serviceDate: invoiceDate, servicePeriodStart: '', servicePeriodEnd: '',
-            recipient: { name: 'Statistik', company: '', street: 'Weg 1', postalCode: '12345', city: 'Ort' },
-            items: [{ description: 'Leistung', quantity: '1', unit: 'Stück', unitPriceCents: 10000 }]
-          },
-          ...(issued ? { issued: { number: 'RE-2001-1', pdfRevision: 'a'.repeat(64), issuedAt: '2001-12-01T12:00:00Z', snapshot: {} } } : {}),
-          ...(payments.length ? { payments } : {})
-        };
-      };
-      const partial = record(firstId, '2001-12-01', '2002-01-09', true,
-        [{ id: paymentId, date: '2002-01-02', amountCents: 4000 }]);
-      const paid = record(paidId, '2001-12-02', '2001-12-15', true,
-        [{ id: randomUUID(), date: '2001-12-03', amountCents: 10000 }]);
-      const draft = record(draftId, '2001-12-03', '2002-01-10', false);
-      const january = record(januaryId, '2002-01-01', '2002-01-10', true, [
-        { id: randomUUID(), date: '2002-01-03', amountCents: 500 },
-        { id: randomUUID(), date: '2002-01-04', amountCents: 500 }
-      ]);
-      for (const item of [partial, paid, draft, january]) {
-        await fs.writeFile(path.join(folder, 'invoices', `${item.invoice.id}.json`), JSON.stringify(item));
-      }
-      await fs.writeFile(path.join(secondFolder, 'invoices', `${januaryId}.json`), JSON.stringify(january));
-      const attempts = path.join(folder, 'invoices', 'email-attempts');
-      await fs.mkdir(attempts, { recursive: true });
-      const attempt = status => ({ id: randomUUID(), createdAt: '2002-01-05T12:00:00Z', to: 'test@example.invalid', pdfRevisionId: 'initial', result: '', status });
-      const attemptFile = path.join(attempts, `${firstId}.json`);
-      await fs.writeFile(attemptFile, JSON.stringify([attempt('failed'), attempt('unclear'), attempt('accepted'), attempt('accepted')]));
-      await fs.writeFile(path.join(attempts, `${paidId}.json`), JSON.stringify([attempt('accepted')]));
-      await fs.writeFile(path.join(attempts, `${januaryId}.json`), JSON.stringify([attempt('failed'), attempt('unclear')]));
-      await window.webContents.executeJavaScript(`(async () => {
+  }
+  const partial = record(firstId, '2001-12-01', '2002-01-09', true,
+    [{ id: paymentId, date: '2002-01-02', amountCents: 4000 }]);
+  const paid = record(paidId, '2001-12-02', '2001-12-15', true,
+    [{ id: randomUUID(), date: '2001-12-03', amountCents: 10000 }]);
+  const draft = record(draftId, '2001-12-03', '2002-01-10', false);
+  const january = record(januaryId, '2002-01-01', '2002-01-10', true, [
+    { id: randomUUID(), date: '2002-01-03', amountCents: 500 },
+    { id: randomUUID(), date: '2002-01-04', amountCents: 500 }
+  ]);
+  for (const item of [partial, paid, draft, january]) {
+    await fs.writeFile(path.join(folder, 'invoices', `${item.invoice.id}.json`), JSON.stringify(item));
+  }
+  await fs.writeFile(path.join(secondFolder, 'invoices', `${januaryId}.json`), JSON.stringify(january));
+  const attempts = path.join(folder, 'invoices', 'email-attempts');
+  await fs.mkdir(attempts, { recursive: true });
+  const attempt = status => ({ id: randomUUID(), createdAt: '2002-01-05T12:00:00Z', to: 'test@example.invalid', pdfRevisionId: 'initial', result: '', status });
+  const attemptFile = path.join(attempts, `${firstId}.json`);
+  await fs.writeFile(attemptFile, JSON.stringify([attempt('failed'), attempt('unclear'), attempt('accepted'), attempt('accepted')]));
+  await fs.writeFile(path.join(attempts, `${paidId}.json`), JSON.stringify([attempt('accepted')]));
+  await fs.writeFile(path.join(attempts, `${januaryId}.json`), JSON.stringify([attempt('failed'), attempt('unclear')]));
+  await window.webContents.executeJavaScript(`(async () => {
         const RealDate = Date;
         window.Date = class extends RealDate {
           constructor(...args) { super(...(args.length ? args : ['2002-01-10T12:00:00'])); }
@@ -352,8 +316,8 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
         await wait(async () => await window.club.getFolder() === ${JSON.stringify(secondFolder)} && !document.body.inert);
         expect('issued', '0'); expect('remainingCents', '0,00 €');
       })()`);
-      await fs.rm(path.join(secondFolder, 'invoices'), { recursive: true });
-      await window.webContents.executeJavaScript(`(async () => {
+  await fs.rm(path.join(secondFolder, 'invoices'), { recursive: true });
+  await window.webContents.executeJavaScript(`(async () => {
         document.querySelector('[data-action="refresh-invoice-statistics"]').click();
         for (let i = 0; i < 200; i++) {
           if (document.querySelector('[role="alert"]')?.textContent.includes('Statistik konnte nicht geladen werden')) return;
@@ -361,8 +325,43 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
         }
         throw new Error('Missing invoice folder must be reported');
       })()`);
+}
+
+async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
+  const server = await startSmtpTestServer();
+  try {
+    const current = await window.webContents.executeJavaScript('window.club.getEmailSettings()');
+    const secureBackend = await safeStorage.isAsyncEncryptionAvailable() &&
+      (process.platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend()));
+    const settings = {
+      ...current.settings,
+      host: '127.0.0.1',
+      port: server.port,
+      tlsMode: 'none',
+      username: secureBackend ? 'clubmanager-smoke' : '',
+      senderName: 'Testverein',
+      senderEmail: 'verein@example.test'
+    };
+    let saved;
+    if (secureBackend) {
+      saved = await window.webContents.executeJavaScript(`window.club.saveEmailSettings(
+        ${JSON.stringify(settings)}, 'smtp-local-test-password', false,
+        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`);
+      const contents = await fs.readFile(path.join(userData, 'email-credentials.json'), 'utf8');
+      assert.equal(contents.includes('smtp-local-test-password'), false, 'SMTP passwords must not be written in plaintext');
+      const encrypted = Object.values(JSON.parse(contents))[0];
+      assert.equal((await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))).result, 'smtp-local-test-password');
+    } else {
+      await assert.rejects(window.webContents.executeJavaScript(`window.club.saveEmailSettings(
+        ${JSON.stringify({ ...settings, username: 'clubmanager-smoke' })}, 'smtp-local-test-password', false,
+        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`),
+      /betriebssystemgeschützte Passwortablage/);
+      await assert.rejects(fs.access(path.join(userData, 'email-credentials.json')));
+      saved = await window.webContents.executeJavaScript(`window.club.saveEmailSettings(
+        ${JSON.stringify(settings)}, '', false,
+        { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`);
     }
-    if (process.env.CLUBMANAGER_STATISTICS_ONLY === '1') return 0;
+
     assert.equal(saved.settings.host, '127.0.0.1');
 
     const invoice = (await window.webContents.executeJavaScript('window.club.listInvoices()'))
@@ -621,7 +620,6 @@ async function main() {
   })()`);
 
   if (process.env.CLUBMANAGER_STATISTICS_ONLY === '1') {
-    await invoiceEmailSmoke(window, data, null, userData);
     await invoiceStatisticsSmoke(window, data, secondData);
     console.log('Electron invoice statistics acceptance passed.');
     clearTimeout(timeout);

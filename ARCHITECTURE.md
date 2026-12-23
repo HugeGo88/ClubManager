@@ -23,7 +23,8 @@ every tool or contributor.
 ClubManager is a local Electron desktop application with German user-facing
 text. Meetings, single-recipient Letters, and invoice drafts with ZUGFeRD issuance
 are implemented.
-Members is a placeholder; Invoices also includes a read-only calendar.
+Members is a placeholder; Invoices also includes a read-only calendar and a
+statistics view.
 Separate data folders exist for each
 module, but there is currently no cross-module data-sharing API, plugin system
 or separate service. Modularity and intentional data-sharing interfaces are
@@ -34,10 +35,10 @@ the setting is persisted. Related module icons share a color. Sidebar Material
 Icons are provided by a locally packaged font, with no network request.
 The sidebar has a collapsible Meetings group with **Offene Aufgaben**,
 **Entscheidungen**, **Alle TOPs** and **Statistiken**, and a collapsible Invoices
-group with **Kalender**, plus Settings. Each module has a Settings
-tab and can be disabled; only Meetings is enabled by default. A disabled module
-and its navigation entries are hidden, and the renderer rejects navigation into
-it. The Meetings and Invoices module buttons open their respective views
+group with **Kalender** and **Statistiken**, plus Settings. Each module has a
+Settings tab and can be disabled; only Meetings is enabled by default. A
+disabled module and its navigation entries are hidden, and the renderer rejects
+navigation into it. The Meetings and Invoices module buttons open their respective views
 without changing subnavigation visibility. Separate chevron buttons toggle
 the subnavigation without switching views or disturbing unsaved edits, even
 in the icon-only sidebar. Handbuch, Settings and Versionsverlauf remain
@@ -128,8 +129,8 @@ settings.json in userData    user-selected data folder
   events occupy continuous, non-overlapping bars within each week and wrap to
   the next week; a segment without a free row is available in the overflow for
   each day it covers. Enabling
-  Rechnungen exposes Kalender as a submodule; disabling Rechnungen hides both
-  Rechnung views and rejects navigation to them.
+  Rechnungen exposes Kalender and Statistiken as submodules; disabling
+  Rechnungen hides both invoice subviews and rejects navigation to either.
 - An available calendar event offers an explicit action to create an invoice
   draft. Its service date or period comes from the event's dates. The renderer
   reads explicit German booking labels from the plain-text ICS description at
@@ -282,11 +283,11 @@ settings.json in userData    user-selected data folder
   aggregates the selected period, and the renderer provides the filters,
   refresh action and summary cards.
 
-  | Issue evidence | Behavioral evidence |
+  | Issue evidence | Named evidence |
   | --- | --- |
-  | Scenario 14 | `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs): verifies the single navigation entry, year/month selection, displayed counts and sums, date-independent payment totals, accepted-attempt deduplication, refresh after payment edits, folder isolation and visible load errors. |
-  | Statistics part 15 | `invoice statistics aggregation: periods, overlapping states, payments and due boundaries` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js): verifies all-month/year and month periods, invoice-date totals versus payment-date totals, current balance, overlapping indicators, and the today/due-date overdue boundary. |
-  | Statistics part 16 | `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs): verifies the rendered count categories and totals, accepted SMTP versus failed/unclear attempts, overdue sum, active-folder behavior and error display. |
+  | Scenario 14 | `invoice statistics aggregation: periods, overlapping states, payments and due boundaries` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js) covers period aggregation and due boundaries; `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs) covers the single view, filters, displayed counts and sums, accepted-attempt deduplication, payment refresh and rendered behavior. |
+  | Statistics part 15 | `invoice statistics reads only the requested folder and reports missing or corrupt data` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js) covers active-folder isolation and missing/corrupt data errors. |
+  | Statistics part 16 | Reproducible documentation review, not a rendered-statistics test: verify the issue #46 behavior and evidence mapping in this section of `ARCHITECTURE.md`, the checked #46 invoice item under **Invoices** in `PRODUCT_IDEAS.md`, and **Rechnungsstatistiken** in `src/shared/manual.md`, including that unpaid counts are not displayed. |
 - In Letters and Meetings, the renderer keeps the PDF preview open and at the
   same width when selecting another saved item from the list. It replaces the
   PDF with that item's export or shows a missing/unreadable message. Selection
