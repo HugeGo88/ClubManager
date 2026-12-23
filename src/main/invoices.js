@@ -145,6 +145,10 @@ async function readInvoiceRecord(folder, id) {
       typeof record.issued.pdfRevision !== 'string' || !record.issued.snapshot)) {
     throw new Error(`${path.basename(file)} konnte nicht gelesen werden: ungültige Ausstellungsdaten.`);
   }
+  if (record.emailRecipient !== undefined &&
+      (!record.issued || typeof record.emailRecipient !== 'string' || !record.emailRecipient)) {
+    throw new Error(`${path.basename(file)} konnte nicht gelesen werden: ungültige Versandadresse.`);
+  }
   if (record.issued && record.issued.pdfRevisions === undefined) {
     record.issued.pdfRevisions = [{
       id: 'initial',
@@ -194,7 +198,9 @@ async function listInvoices(folder) {
       invoice: stored.record.invoice,
       revision: revision(stored.content),
       ...(stored.record.issued ? { issued: stored.record.issued } : {}),
-      ...(stored.record.payments ? { payments: stored.record.payments } : {})
+      ...(stored.record.payments ? { payments: stored.record.payments } : {}),
+      ...(stored.record.emailRecipient ? { emailRecipient: stored.record.emailRecipient } : {}),
+      ...(await emailReleaseInProgress(folder, id, stored.record) ? { emailReleasePending: true } : {})
     });
   }
   return records.sort((a, b) => b.invoice.invoiceDate.localeCompare(a.invoice.invoiceDate) ||
@@ -229,6 +235,22 @@ async function saveInvoice(folder, invoice, expectedRevision) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await atomicWrite(file, content);
     return revision(content);
+  } finally {
+    await release();
+  }
+}
+
+async function saveInvoiceEmailRecipient(folder, id, expectedRevision, emailRecipient) {
+  const release = await acquireInvoiceLock(folder, id);
+  try {
+    const stored = await readInvoiceRecord(folder, id);
+    if (!stored?.record.issued) throw new Error('Die Rechnung wurde noch nicht ausgestellt.');
+    if (revision(stored.content) !== expectedRevision) {
+      throw new Error('Die Rechnung wurde auf dem Datenträger geändert. Öffnen Sie sie erneut, bevor Sie die Versandadresse speichern.');
+    }
+    const content = JSON.stringify({ ...stored.record, emailRecipient }, null, 2) + '\n';
+    await atomicWrite(invoicePath(folder, id), content);
+    return { emailRecipient, revision: revision(content) };
   } finally {
     await release();
   }
@@ -409,13 +431,22 @@ function formatInvoiceNumber(prefix, year, sequence) {
   return `${prefix}-${year}-${String(sequence).padStart(4, '0')}`;
 }
 
-async function reserveInvoiceNumber(folder, invoice, settings) {
+async function invoiceNumber(folder, invoice, settings, reserve) {
   const used = new Set((await listInvoices(folder)).map(item => item.issued?.number).filter(Boolean));
   const year = invoice.invoiceDate.slice(0, 4);
   for (let sequence = settings.invoiceStartNumber; Number.isSafeInteger(sequence); sequence++) {
     const number = formatInvoiceNumber(settings.invoicePrefix, year, sequence);
     if (used.has(number)) continue;
     const file = invoiceNumberPath(folder, number);
+    if (!reserve) {
+      try {
+        await fs.stat(file);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return { number, file };
+      }
+      continue;
+    }
     try {
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify({ number }), { flag: 'wx' });
@@ -427,47 +458,55 @@ async function reserveInvoiceNumber(folder, invoice, settings) {
   throw new Error('Es konnte keine freie Rechnungsnummer vergeben werden.');
 }
 
+async function loadDraftForIssue(folder, id, expectedRevision) {
+  const stored = await readInvoiceRecord(folder, id);
+  if (!stored) throw new Error('Der Rechnungsentwurf wurde nicht gefunden.');
+  if (stored.record.issued) throw new Error('Die Rechnung wurde bereits ausgestellt.');
+  if (revision(stored.content) !== expectedRevision) {
+    throw new Error('Der Rechnungsentwurf wurde geändert. Laden Sie ihn vor der Freigabe neu.');
+  }
+  return stored;
+}
+
+async function buildIssuedInvoice(snapshot, generateArtifact, pdfRevisionId) {
+  buildEpcPayload(snapshot);
+  const artifact = await generateArtifact(snapshot);
+  if (!artifact || !(Buffer.isBuffer(artifact.pdf) || artifact.pdf instanceof Uint8Array) ||
+      typeof artifact.xml !== 'string' || !artifact.xml.trim()) {
+    throw new Error('Die ZUGFeRD-Rechnung konnte nicht vollständig erstellt werden.');
+  }
+  const pdf = Buffer.from(artifact.pdf);
+  const pdfRevision = revision(pdf);
+  const issuedAt = new Date().toISOString();
+  return {
+    pdf,
+    issued: {
+      number: snapshot.number, issuedAt, snapshot, xmlRevision: revision(artifact.xml), pdfRevision,
+      pdfRevisions: [{ id: pdfRevisionId, pdfRevision, createdAt: issuedAt }]
+    }
+  };
+}
+
 async function issueInvoice(folder, id, expectedRevision, generateArtifact) {
   if (typeof generateArtifact !== 'function') throw new Error('Der PDF-Erzeuger ist ungültig.');
   return queueInvoiceIssue(folder, async () => {
     const release = await acquireInvoiceLock(folder, id);
     try {
-      const stored = await readInvoiceRecord(folder, id);
-      if (!stored) throw new Error('Der Rechnungsentwurf wurde nicht gefunden.');
-      if (stored.record.issued) throw new Error('Die Rechnung wurde bereits ausgestellt.');
-      if (revision(stored.content) !== expectedRevision) {
-        throw new Error('Der Rechnungsentwurf wurde geändert. Laden Sie ihn vor der Ausstellung neu.');
-      }
+      const stored = await loadDraftForIssue(folder, id, expectedRevision);
       const { settings } = await loadInvoiceSettings(folder);
       const snapshot = validateIssuance(stored.record.invoice, settings);
-      const { number, file: numberFile } = await reserveInvoiceNumber(folder, stored.record.invoice, settings);
+      const { number, file: numberFile } = await invoiceNumber(folder, stored.record.invoice, settings, true);
       snapshot.number = number;
       let committed = false;
       const pdfFile = invoicePdfPath(folder, id);
       try {
-        buildEpcPayload(snapshot);
-        const artifact = await generateArtifact(snapshot);
-        if (!artifact || !(Buffer.isBuffer(artifact.pdf) || artifact.pdf instanceof Uint8Array) ||
-            typeof artifact.xml !== 'string' || !artifact.xml.trim()) {
-          throw new Error('Die ZUGFeRD-Rechnung konnte nicht vollständig erstellt werden.');
-        }
+        const { pdf, issued } = await buildIssuedInvoice(snapshot, generateArtifact, 'initial');
         const current = await readInvoiceRecord(folder, id);
         if (!current || current.record.issued || revision(current.content) !== expectedRevision) {
           throw new Error('Der Rechnungsentwurf wurde während der Ausstellung geändert.');
         }
-        const pdf = Buffer.from(artifact.pdf);
-        const pdfRevision = revision(pdf);
         await fs.mkdir(path.dirname(pdfFile), { recursive: true });
         await atomicWrite(pdfFile, pdf);
-        const issuedAt = new Date().toISOString();
-        const issued = {
-          number,
-          issuedAt,
-          snapshot,
-          xmlRevision: revision(artifact.xml),
-          pdfRevision,
-          pdfRevisions: [{ id: 'initial', pdfRevision, createdAt: issuedAt }]
-        };
         const content = JSON.stringify({ version: 1, invoice: current.record.invoice, issued }, null, 2) + '\n';
         await atomicWrite(invoicePath(folder, id), content);
         committed = true;
@@ -482,6 +521,73 @@ async function issueInvoice(folder, id, expectedRevision, generateArtifact) {
       await release();
     }
   });
+}
+
+async function prepareEmailRelease(folder, id, expectedRevision, generateArtifact) {
+  const stored = await loadDraftForIssue(folder, id, expectedRevision);
+  const { settings } = await loadInvoiceSettings(folder);
+  const invoice = stored.record.invoice;
+  const snapshot = validateIssuance(invoice, settings);
+  snapshot.number = (await invoiceNumber(folder, invoice, settings, false)).number;
+  const artifact = await buildIssuedInvoice(snapshot, generateArtifact, crypto.randomUUID());
+  return { invoice, expectedRevision, ...artifact };
+}
+
+async function emailReleaseInProgress(folder, id, record) {
+  return record.emailReleasePending === true && lockfile.check(invoicePath(folder, id), { realpath: false });
+}
+
+async function releaseByEmail(folder, prepared, dispatch) {
+  const { invoice, issued, pdf, expectedRevision } = prepared;
+  const id = invoice.id;
+  const release = await acquireInvoiceLock(folder, id);
+  try {
+    const stored = await loadDraftForIssue(folder, id, expectedRevision);
+    const { settings } = await loadInvoiceSettings(folder);
+    const snapshot = validateIssuance(stored.record.invoice, settings);
+    snapshot.number = issued.number;
+    if (JSON.stringify(snapshot) !== JSON.stringify(issued.snapshot)) {
+      throw new Error('Die Rechnungsdaten haben sich seit der Vorschau geändert. Prüfen Sie die Freigabe erneut.');
+    }
+    const { number, file: numberFile } = await invoiceNumber(folder, invoice, settings, true);
+    const pdfFile = invoicePdfRevisionPath(folder, id, issued.pdfRevisions[0].id);
+    let keep = false;
+    let networkStarted = false;
+    const file = invoicePath(folder, id);
+    try {
+      if (number !== issued.number) {
+        throw new Error('Die Rechnungsnummer hat sich seit der Vorschau geändert. Prüfen Sie die Freigabe erneut.');
+      }
+      await fs.mkdir(path.dirname(pdfFile), { recursive: true });
+      await atomicWrite(pdfFile, pdf);
+      const issuedRecord = { ...stored.record, issued: { ...issued, issuedAt: new Date().toISOString() } };
+      // Persist the reviewed bytes before SMTP so a crash cannot leave a potentially sent draft editable.
+      await atomicWrite(file, `${JSON.stringify({ ...issuedRecord, emailReleasePending: true }, null, 2)}\n`);
+      keep = true;
+      const result = await dispatch(() => { networkStarted = true; });
+      if (result.attempt.status === 'failed' || result.attempt.status === 'rejected') {
+        await atomicWrite(file, stored.content);
+        keep = false;
+      } else {
+        await atomicWrite(file, `${JSON.stringify(issuedRecord, null, 2)}\n`);
+      }
+      return result;
+    } catch (error) {
+      if (keep && !networkStarted) {
+        await atomicWrite(file, stored.content);
+        keep = false;
+      }
+      if (keep) throw new Error(`${error.message} Die geprüfte Rechnungsfassung bleibt gesperrt.`, { cause: error });
+      throw error;
+    } finally {
+      if (!keep) {
+        await fs.rm(pdfFile, { force: true });
+        await fs.rm(numberFile, { force: true });
+      }
+    }
+  } finally {
+    await release();
+  }
 }
 
 async function redesignInvoice(folder, id, expectedRevision, generateArtifact) {
@@ -529,12 +635,7 @@ async function redesignInvoice(folder, id, expectedRevision, generateArtifact) {
             { id: revisionId, pdfRevision, createdAt }
           ]
         };
-        const content = JSON.stringify({
-          version: 1,
-          invoice: latest.record.invoice,
-          issued,
-          ...(latest.record.payments ? { payments: latest.record.payments } : {})
-        }, null, 2) + '\n';
+        const content = JSON.stringify({ ...latest.record, issued }, null, 2) + '\n';
         await atomicWrite(invoicePath(folder, id), content);
         committed = true;
         return { invoice: latest.record.invoice, issued, revision: revision(content) };
@@ -550,6 +651,9 @@ async function redesignInvoice(folder, id, expectedRevision, generateArtifact) {
 async function readInvoicePdf(folder, id, revisionId) {
   const stored = await readInvoiceRecord(folder, id);
   if (!stored?.record.issued) throw new Error('Für diesen Rechnungsentwurf gibt es noch kein ausgestelltes PDF.');
+  if (await emailReleaseInProgress(folder, id, stored.record)) {
+    throw new Error('Der Versand zur Freigabe der Rechnung läuft noch.');
+  }
   const revisions = stored.record.issued.pdfRevisions;
   const selected = revisionId === undefined
     ? revisions.at(-1)
@@ -598,12 +702,7 @@ async function changeInvoicePayments(folder, id, expectedRevision, change) {
     if (paymentState(totalCents, payments).remainingCents < 0) {
       throw new Error('Die Zahlungen dürfen die Rechnungssumme nicht übersteigen. Verringern Sie den Betrag auf höchstens den offenen Restbetrag.');
     }
-    const content = JSON.stringify({
-      version: 1,
-      invoice: stored.record.invoice,
-      issued: stored.record.issued,
-      ...(payments.length ? { payments } : {})
-    }, null, 2) + '\n';
+    const content = JSON.stringify({ ...stored.record, payments: payments.length ? payments : undefined }, null, 2) + '\n';
     await atomicWrite(invoicePath(folder, id), content);
     return { payments, revision: revision(content) };
   } finally {
@@ -742,10 +841,13 @@ module.exports = {
   invoicePath,
   listInvoices,
   saveInvoice,
+  saveInvoiceEmailRecipient,
   validateInvoiceSettings,
   loadInvoiceSettings,
   saveInvoiceSettings,
   issueInvoice,
+  prepareEmailRelease,
+  releaseByEmail,
   redesignInvoice,
   readInvoicePdf,
   recordInvoicePayment,

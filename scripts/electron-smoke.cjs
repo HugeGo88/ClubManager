@@ -1,6 +1,6 @@
 process.env.TZ = 'Europe/Berlin';
 
-const { app, BrowserWindow, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
 const fsSync = require('node:fs');
@@ -526,20 +526,15 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     if ((await window.club.listInvoices())[0].invoice.recipient.countryCode !== 'AT') {
       throw new Error('Editing a draft must preserve its existing recipient country code');
     }
-    document.querySelector('[data-action="preview-invoice"]').click();
-    await waitFor(() => document.querySelector('.preview-pane iframe'));
-    const iframe = document.querySelector('.preview-pane iframe');
-    await waitFor(() => iframe.contentDocument?.body?.textContent.includes('7,01 €'));
-    const text = iframe.contentDocument.body.textContent;
-    if (!text.includes('Alex <Script>') || !text.includes('7,00 €') || !text.includes('0,01 €') ||
-        iframe.contentDocument.querySelector('script') ||
-        iframe.contentDocument.querySelector('main')?.className !== 'invoice-smoke-a' ||
-        ![...iframe.contentDocument.querySelectorAll('style')].some(style =>
+    const previewHtml = await window.club.previewInvoiceHtml((await window.club.listInvoices())[0].invoice, { folder });
+    const preview = new DOMParser().parseFromString(previewHtml, 'text/html');
+    const text = preview.body.textContent;
+    if (!text.includes('Alex <Script>') || !text.includes('7,01 €') || !text.includes('7,00 €') || !text.includes('0,01 €') ||
+        preview.querySelector('script') || preview.querySelector('main')?.className !== 'invoice-smoke-a' ||
+        ![...preview.querySelectorAll('style')].some(style =>
           style.textContent.includes('.invoice-smoke-a { color: rgb(1, 2, 3); }'))) {
-      throw new Error('The invoice HTML preview must show escaped recipient and rounded amounts');
+      throw new Error('The invoice HTML must contain the escaped recipient and rounded amounts');
     }
-    document.querySelector('[data-action="close-preview"]').click();
-    await waitFor(() => !document.querySelector('.preview-pane'));
     const currentSettings = await window.club.getInvoiceSettings();
     const savedSettings = await window.club.saveInvoiceSettings({
       ...currentSettings.settings,
@@ -557,8 +552,39 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
       invoiceStartNumber: 7
     }, { folder, revision: currentSettings.revision });
     if (savedSettings.conflict) throw new Error(savedSettings.conflict);
-    document.querySelector('[data-action="issue-invoice"]').click();
-    await waitFor(() => document.querySelector('[data-action="preview-issued-invoice"]'));
+    const release = document.querySelector('.invoice-release');
+    const dropdown = release.querySelector('details');
+    const pdfAction = dropdown.querySelector('[data-action="issue-invoice"]');
+    if (release.querySelector('[data-action="prepare-invoice-email"]')?.textContent !== 'E-Mail senden' ||
+        document.querySelector('[data-action="preview-invoice"]') ||
+        dropdown.open || pdfAction.checkVisibility()) {
+      throw new Error('Email must be the primary action, with PDF creation in the closed dropdown and no HTML preview button');
+    }
+    dropdown.querySelector('summary').click();
+    if (!dropdown.open || !pdfAction.checkVisibility() || pdfAction.textContent !== 'PDF erstellen') {
+      throw new Error('The dropdown must reveal the PDF creation action');
+    }
+    pdfAction.click();
+    try {
+      await waitFor(() => document.querySelector('[data-action="preview-issued-invoice"]'));
+    } catch (error) {
+      const invoices = await window.club.listInvoices().catch(listError => listError);
+      const issuedInvoice = Array.isArray(invoices)
+        ? invoices.find(item => item.invoice.id === savedInvoice.invoice.id)
+        : null;
+      throw new Error(error.message + '; invoice issuance diagnostics: ' + JSON.stringify({
+        notice: document.querySelector('.notice')?.textContent.trim() || null,
+        invoiceStatus: document.querySelector('.status')?.textContent.trim() || null,
+        bodyInert: document.body.inert,
+        issueActionPresent: Boolean(document.querySelector('[data-action="issue-invoice"]')),
+        previewActionPresent: Boolean(document.querySelector('[data-action="preview-issued-invoice"]')),
+        invoiceFound: Boolean(issuedInvoice),
+        invoiceIssued: Boolean(issuedInvoice?.issued),
+        invoiceNumber: issuedInvoice?.issued?.number || null,
+        pdfRevisionCount: issuedInvoice?.issued?.pdfRevisions?.length ?? null,
+        invoiceListError: invoices instanceof Error ? invoices.message : null
+      }));
+    }
     const issued = (await window.club.listInvoices()).find(item => item.issued);
     if (!issued || issued.issued.snapshot.totalCents !== 701 ||
         issued.issued.number !== 'ZUG-' + issued.invoice.invoiceDate.slice(0, 4) + '-0007' ||
@@ -683,7 +709,9 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     return Array.from(pdf);
   })()`);
   assert.deepEqual(Buffer.from(downloaded), pdf, 'preview and download must use the issued PDF revision');
-  const calendarInvoiceId = await window.webContents.executeJavaScript(`(async () => {
+  let calendarInvoiceId = null;
+  if (calendarPort !== undefined) {
+    calendarInvoiceId = await window.webContents.executeJavaScript(`(async () => {
     const RealDate = Date;
     class FixedDate extends RealDate {
       constructor(...args) {
@@ -828,8 +856,8 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     }
     return record.invoice.id;
   })()`);
-  setInvoiceFeed('changed');
-  await window.webContents.executeJavaScript(`(async () => {
+    setInvoiceFeed('changed');
+    await window.webContents.executeJavaScript(`(async () => {
     const waitFor = async test => {
       for (let i = 0; i < 200; i++) {
         const value = await test();
@@ -853,7 +881,8 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
         record.invoice.servicePeriodEnd !== '2026-11-28') {
       throw new Error('Later changes to the calendar feed must not alter an existing invoice draft or its source snapshot');
     }
-  })()`);
+    })()`);
+  }
   return { id: issuance.id, pdf, number: issuance.number, calendarInvoiceId };
 }
 
@@ -909,6 +938,7 @@ async function invoicePaymentSmoke(window) {
     } catch (error) {
       if (!error.message.includes('Der aktive Datenordner hat sich geändert')) throw error;
     }
+    document.querySelector('.invoice-release summary').click();
     document.querySelector('[data-action="issue-invoice"]').click();
     await waitFor(() => !document.body.inert && document.querySelector('[data-invoice-payment-status]'));
     const paymentDate = saved.invoice.invoiceDate;
@@ -1676,17 +1706,30 @@ async function main() {
     });
   });
   let startupWindowHandled = false;
+  let startupHandshakeObserved = false;
   app.on('browser-window-created', (event, window) => {
     if (window === splash || startupWindowHandled) return;
     startupWindowHandled = true;
     appWindowCreatedAfterSplashShown = Boolean(splash && splash.isVisible());
+    const appWindowInitiallyVisible = window.isVisible();
+    ipcMain.prependOnceListener('app:startup-complete', event => {
+      try {
+        assert.equal(event.sender, window.webContents, 'The app window reports startup completion');
+        assert.equal(appWindowInitiallyVisible, false, 'The app window is initially hidden');
+        assert.equal(window.isVisible(), false, 'The app window stays hidden until its first render is ready');
+        assert.ok(splash && splash.isVisible(), 'The splash screen remains visible while the app initializes');
+        startupHandshakeObserved = true;
+      } catch (error) {
+        console.error(error);
+        clearTimeout(timeout);
+        app.exit(1);
+      }
+    });
     window.webContents.once('did-finish-load', async () => {
       try {
         assert.equal(appWindowCreatedAfterSplashShown, true, 'The splash appears before the app window is created');
         assert.equal(app.commandLine.getSwitchValue('lang'), 'de-DE',
           'Chromium uses the German locale for native date controls');
-        assert.equal(window.isVisible(), false, 'The app window stays hidden until its first render is ready');
-        assert.ok(splash && splash.isVisible(), 'The splash screen remains visible while the app initializes');
         await window.webContents.executeJavaScript(`(async () => {
           for (let i = 0; i < 200 && document.querySelector('#app')?.dataset.modulesLoaded !== 'true'; i++) {
             await new Promise(resolve => setTimeout(resolve, 25));
@@ -1711,6 +1754,7 @@ async function main() {
           await new Promise(resolve => setTimeout(resolve, 10));
         }
         assert.equal(window.isVisible(), true, 'The app window appears after the first render');
+        assert.equal(startupHandshakeObserved, true, 'The startup handshake was observed before the app window appeared');
         for (let attempt = 0; attempt < 100 && !splash.isDestroyed(); attempt++) {
           await new Promise(resolve => setTimeout(resolve, 10));
         }

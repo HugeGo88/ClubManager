@@ -82,7 +82,7 @@ settings.json in userData    user-selected data folder
   and directory opening, PDF CSS,
   meeting list/save/delete/export, invoice draft/settings/issuance/PDF
   preview/download, invoice payment recording/editing/deletion, opening exported
-  PDFs, reading existing meeting and letter
+  PDFs, folder-local SMTP settings, invoice email preview/send/history, reading existing meeting and letter
   PDFs for their resizable in-app previews and update installation.
   Add new privileged operations through an explicit preload method and
   main-process handler rather than exposing Node or unrestricted IPC.
@@ -156,14 +156,15 @@ settings.json in userData    user-selected data folder
   for letter and invoice templates; empty values are omitted.
   Issuance reserves a prefix/year/sequence number, freezes the
   invoice, issuer and optional club fields, and stores the initial PDF under `invoices/pdf/`.
-  Issued records cannot be edited or issued again. A deliberate layout
-  redesign reuses the frozen snapshot and must produce the same invoice XML
-  hash; it appends a PDF revision without changing invoice facts or number.
+  Issued invoice contents cannot be edited, and the invoice cannot be issued
+  again. A deliberate layout redesign reuses the frozen snapshot and must
+  produce the same invoice XML hash; it appends a PDF revision without changing
+  invoice facts or number.
   The invoice list shows the recipient name followed by the optional company.
   Recipient and issuer country codes are not editable in the UI: new values
   default to DE, while existing codes are preserved on edits and issuance.
-  The first PDF remains at `<invoice-id>.pdf`; later revisions use
-  `<invoice-id>-<revision-id>.pdf`. The issued record keeps stable revision IDs,
+  The first manually released PDF remains at `<invoice-id>.pdf`; email release
+  and layout revisions use `<invoice-id>-<revision-id>.pdf`. The issued record keeps stable revision IDs,
   hashes and creation times, and points to the latest revision. PDF bytes are
   SHA-256 checked when any revision is previewed or downloaded. A failed
   redesign removes only its uncommitted file and leaves the record and earlier
@@ -171,11 +172,62 @@ settings.json in userData    user-selected data folder
   lock prevents concurrent saves, issuance and redesign of the same invoice.
   Number reservation uses exclusive file creation to avoid duplicate numbers
   across processes sharing the folder.
+  A recipient email address from the draft is the initial default for sending.
+  The invoice detail can save a dispatch address after issuance as an optional
+  top-level `emailRecipient` field. The write uses the invoice lock and checks
+  the record revision without changing the frozen invoice, its snapshot or its
+  PDFs. Payments and PDF redesigns preserve the separate dispatch address.
+  Invoice email configuration (`email-settings.json`) is saved at the data-folder
+  root and contains only SMTP host, port, TLS mode, login name and sender identity.
+  Passwords are encrypted in the local Electron user-data directory through
+  `safeStorage`, keyed by a hash of the data-folder path; they are never written
+  to the shared folder, settings file or attempt history. Another computer
+  must configure its own local password. On Linux, only the libsecret and
+  KWallet secure-storage backends are accepted; unavailable or non-secure
+  backends fail closed without a plaintext fallback.
+  General settings report unreadable SMTP configuration without displaying
+  another folder's settings or preventing use of other modules.
+  For a saved draft, the primary E-Mail senden button opens email review;
+  its dropdown offers PDF erstellen for manual release without email.
+  Email review prepares the exact PDF and a
+  proposed number without modifying the saved draft. Confirmation checks the
+  draft and issuer snapshot, reserves that number, and persists the reviewed
+  PDF and a provisional issued record (`emailReleasePending`) before SMTP.
+  A competing edit, new issuance, export or send cannot use the provisional
+  record while the invoice lock is held. A proven rejection or pre-acceptance
+  failure restores the editable draft and releases the provisional number
+  while retaining the attempt history. Its discarded PDF cannot be retried.
+  Acceptance or uncertainty keeps the exact issued revision. A crash after
+  recording the provisional release conservatively leaves the invoice locked;
+  its saved PDF becomes available once the stale invoice lock expires.
+  The invoice detail view can preview and send one invoice at a time.
+  The main process creates the fixed, escaped German HTML message and its
+  plain-text alternative, verifies the chosen saved PDF revision, and issues
+  a short-lived, one-use confirmation token bound to the active data folder,
+  invoice, selected PDF revision, recipient and SMTP settings revision. The
+  renderer displays the recipient, sender, subject, both message forms and the
+  selected revision;
+  sending also requires an explicit confirmation checkbox. Nodemailer attaches
+  the verified stored PDF bytes without recalculating the invoice.
+  Attempts live below `invoices/email-attempts/`, protected by an
+  inter-process lock. Each records the recipient, sender, subject, text body,
+  PDF revision, time, retry relation and outcome. The history shows the time,
+  sender, recipient, subject, PDF revision and outcome after restart.
+  A successful outcome means SMTP acceptance only, never delivery or reading.
+  Explicit SMTP rejections and failures before acceptance are
+  distinguished from ambiguous network outcomes; interrupted pending attempts
+  are shown as unclear after restart. A retry is manual, requires the same
+  confirmation and preserves the original attempt's recipient and PDF revision.
+  If history cannot be written after a network operation, the UI reports that
+  separately and does not claim durable history. Send operations retain their
+  captured folder context when the active folder changes; they do not mutate
+  another folder's invoice state. This is a reusable main-process capability, not a
+  new sending surface in other modules.
   Prices are entered in euros but stored as integer cents; the shared invoice
   amount helpers calculate editor, list and document totals using exact
   decimal-to-cent rounding. Every position is rounded Half-up independently
-  before totals are summed. The HTML preview uses a sandboxed blob frame and
-  escapes all user values. Draft writes use SHA-256 revisions and
+  before totals are summed. The HTML renderer escapes all user values.
+  Draft writes use SHA-256 revisions and
   atomic replacement; stale or invalid writes are rejected with German errors.
   Issued PDFs and redesigns are generated locally from sanitized HTML, contain
   validated EN-16931 CII XML and an EPC GiroCode QR, and are checked with the
@@ -184,8 +236,8 @@ settings.json in userData    user-selected data folder
   fixed to the EN-16931 outside-scope category; VAT calculation, cancellation
   and correction workflows are not implemented.
 - Manual payments are recorded per issued invoice as dated, positive integer-cent
-  entries stored in the invoice record; drafts reject payment recording, and an
-  email send is never required. Payments never change invoice facts, the issued
+  entries stored in the invoice record; drafts reject payment recording, and
+  payments are independent of email sending. Payments never change invoice facts, the issued
   snapshot, the XML or stored PDFs, and their sum may not exceed the invoice
   total — overpayments, zero and negative amounts are rejected on recording,
   editing and when reading stored records. Entries can be edited and deleted
@@ -589,7 +641,8 @@ minimum version in `.nvmrc` before running. Calendar cache-write failure tests
 inject an error at the atomic rename rather than relying on platform-specific
 directory permissions. The Electron smoke tests exercise the application through Electron, including
 meeting and letter draft decisions for folder and module transitions, navigation,
-settings, lists, conflicts and PDF export. They
+settings, lists, conflicts and PDF export. Startup visibility is checked at the
+renderer-ready IPC handshake rather than assuming it follows page load. They
 also verify the localized window-close discard/cancel flow, copied customizations,
 reset/default behavior, and PDF output when
 switching between two folders; separate processes verify unavailable-folder
@@ -597,12 +650,24 @@ and configuration recovery, relinking, non-destructive unregister, a
 deterministic initialization-write failure and retry, guarded external refresh,
 stale-save reload recovery, and a full app restart
 using the same settings context.
+If invoice issuance times out in the broader Electron smoke suite, the failure
+includes the visible notice, invoice status, action visibility and persisted
+issuance/PDF revision state to aid diagnosis.
 The focused invoice smoke command exercises invoice-template import and reset,
-custom CSS, draft preview, issuance, redesign, revision selection, validation of
+custom CSS, draft HTML rendering, the release dropdown, issuance, redesign,
+revision selection, validation of
 both actual PDFs, reload, preview/download, fresh-process revision checks and
 the payment workflow — partial payment, overpayment rejection, entry editing
 and deletion, the GiroCode warning, the permanent full-payment lock and its
 survival across an app restart — without the unrelated Electron flows.
+It also verifies confirmed invoice sending against a loopback SMTP server,
+including the alternative message formats and saved PDF bytes, rejection,
+unclear outcomes, manual retries, folder isolation and history after restart.
+It also verifies saving a missing dispatch address after issuance, without
+changing the invoice or attachment, and reusing it after restart.
+Draft email release verifies that preview alone does not send, that SMTP
+rejection permits editing, and that SMTP acceptance locks the invoice and
+preserves the exact attachment.
 The pull-request workflow runs both suites, checks the smoke-test scripts for
 unused variables and syntax, and forbids browser-native alert, confirm, prompt
 and beforeunload prompts in renderer source. It provides a virtual display for

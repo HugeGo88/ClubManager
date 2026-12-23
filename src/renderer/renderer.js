@@ -11,8 +11,10 @@ const invoiceState = {
   payments: [], paymentForm: { date: '', amount: '' }, paymentEdit: null,
   settings: null, settingsRevision: null, settingsDirty: false,
   template: null, selectedPdfRevision: null,
-  preview: { open: false, url: null, error: false }
+  preview: { open: false, url: null, error: false },
+  emailAttempts: [], emailPreview: null, emailRecipient: '', emailRecipientInput: null, emailReleasePending: false
 };
+let emailState = { settings: null, revision: null, credentialAvailable: false, error: '' };
 const listSearch = { meetings: '', letters: '', invoices: '' };
 const calendarState = {
   config: null, events: [], fetchedAt: null, stale: false, loading: false, error: '', request: 0, month: new Date()
@@ -71,7 +73,7 @@ function blankInvoice() {
   return {
     id: crypto.randomUUID(), invoiceDate: today, serviceDate: today,
     servicePeriodStart: '', servicePeriodEnd: '', dueDate,
-    recipient: { name: '', company: '', street: '', postalCode: '', city: '', countryCode: 'DE' },
+    recipient: { name: '', company: '', street: '', postalCode: '', city: '', email: '', countryCode: 'DE' },
     items: [{ description: '', quantity: '1', unit: 'Stück', unitPriceCents: 0 }]
   };
 }
@@ -135,13 +137,13 @@ function invoiceList() {
   const matches = invoiceState.invoices.filter(({ invoice, issued }) =>
     [invoice.recipient.name, invoice.recipient.company, invoice.invoiceDate, formatDate(invoice.invoiceDate), issued?.number]
       .join(' ').toLocaleLowerCase('de').includes(search));
-  const items = matches.map(({ invoice, issued, payments }) => {
-    const info = issued
+  const items = matches.map(({ invoice, issued, payments, emailReleasePending }) => {
+    const info = issued && !emailReleasePending
       ? invoicePayments.paymentState(invoiceAmounts.calculateInvoiceTotal(invoice.items).cents, payments || [], invoice.dueDate)
       : null;
     const paymentText = info
       ? `<small><span class="badge" data-invoice-list-payment-status="${escape(info.status)}" ${info.overdue ? 'data-invoice-overdue' : ''}>${escape(invoicePayments.paymentStatusLabel(info))}</span>${info.status === 'partial' ? ` · offen ${escape(invoiceAmounts.formatCents(info.remainingCents))}` : ''}</small>`
-      : '';
+      : emailReleasePending ? '<small>Freigabe per E-Mail läuft</small>' : '';
     return `<button class="list-item ${invoiceState.invoice?.id === invoice.id ? 'selected' : ''}" data-action="select-invoice" data-id="${escape(invoice.id)}">
     <strong>${escape(invoice.recipient.name || 'Rechnung ohne Empfänger')}</strong>${invoice.recipient.company ? `<span class="invoice-list-company">${escape(invoice.recipient.company)}</span>` : ''}<small>${escape(issued?.number || (invoice.invoiceDate ? formatDate(invoice.invoiceDate) : 'Kein Rechnungsdatum'))} · ${escape(invoiceAmounts.formatCents(invoiceAmounts.calculateInvoiceTotal(invoice.items).cents))}</small>${paymentText}</button>`;
   }).join('');
@@ -221,9 +223,16 @@ function invoicePaymentsSection(invoice) {
     ${form}</div>`;
 }
 
+function invoiceEmailRecipientChanged() {
+  return invoiceState.emailRecipientInput !== null &&
+    invoiceState.emailRecipientInput.trim() !== invoiceState.emailRecipient;
+}
+
 function invoiceEditor(invoice) {
   const issued = invoiceState.issued;
-  const disabled = issued ? 'disabled' : '';
+  const { emailPreview, emailReleasePending } = invoiceState;
+  const canEdit = !issued && !emailPreview;
+  const disabled = canEdit ? '' : 'disabled';
   const items = invoice.items.map((item, index) => {
     const amount = invoiceAmount([item]);
     return `<tr>
@@ -232,18 +241,50 @@ function invoiceEditor(invoice) {
     <td><input data-invoice-item="${index}" data-invoice-item-field="unit" value="${escape(item.unit)}" ${disabled}></td>
     <td><input data-invoice-item="${index}" data-invoice-item-field="unitPriceEuro" inputmode="decimal" aria-label="Einzelpreis in Euro für Position ${index + 1}" value="${escape(invoiceState.priceInputs[index])}" ${disabled}></td>
     <td data-invoice-item-total="${index}" title="${escape(amount.error)}">${escape(amount.text)}</td>
-    ${issued ? '' : `<td>${trashButton('remove-invoice-item', 'Rechnungsposition entfernen', `data-index="${index}" ${invoice.items.length === 1 ? 'disabled' : ''}`)}</td>`}
+    ${canEdit ? `<td>${trashButton('remove-invoice-item', 'Rechnungsposition entfernen', `data-index="${index}" ${invoice.items.length === 1 ? 'disabled' : ''}`)}</td>` : ''}
   </tr>`;
   }).join('');
   const total = invoiceAmount(invoice.items);
   const pdfRevisions = issued ? issued.pdfRevisions : [];
   const selectedPdfRevision = invoiceState.selectedPdfRevision || pdfRevisions.at(-1)?.id;
-  const toolbar = issued
+  const canRelease = !state.dirty && Boolean(invoiceState.revision);
+  const toolbar = emailReleasePending ? '' : issued
     ? `<label>PDF-Revision<select data-invoice-pdf-revision>${pdfRevisions.map((revision, index) =>
       `<option value="${escape(revision.id)}" ${revision.id === selectedPdfRevision ? 'selected' : ''}>Revision ${index + 1}${index === pdfRevisions.length - 1 ? ' · aktuell' : ''} · ${escape(formatDate(revision.createdAt.slice(0, 10)))}</option>`
     ).join('')}</select></label>${button('redesign-invoice', 'Layout neu gestalten')}${button('preview-issued-invoice', 'PDF-Vorschau')}${button('download-invoice-pdf', 'PDF herunterladen')}`
-    : `${button('preview-invoice', 'HTML-Vorschau')}<button class="action" data-action="save-invoice">Rechnung speichern</button><button class="action primary" data-action="issue-invoice" ${state.dirty || !invoiceState.revision ? 'disabled' : ''}>Rechnung ausstellen</button>`;
-  return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
+    : canEdit ? `<button class="action" data-action="save-invoice">Rechnung speichern</button>
+      <div class="invoice-release">
+        <button type="button" class="action primary" data-action="prepare-invoice-email" ${canRelease ? '' : 'disabled'}>E-Mail senden</button>
+        ${canRelease ? `<details>
+          <summary class="invoice-release-toggle" aria-label="Weitere Rechnungsaktionen"></summary>
+          <button type="button" class="action invoice-release-option" data-action="issue-invoice">PDF erstellen</button>
+        </details>` : '<button type="button" class="action primary invoice-release-toggle" aria-label="Weitere Rechnungsaktionen" disabled></button>'}
+      </div>` : '';
+  const showEmail = !emailReleasePending && (issued || emailPreview || invoiceState.emailAttempts.length);
+  const emailPanel = showEmail ? `<section class="card"><h2>E-Mail-Versand</h2>
+    ${emailPreview ? `<p><strong>Empfänger:</strong> ${escape(emailPreview.to)}</p>
+      <p><strong>Absender:</strong> ${escape(emailPreview.from.name)} &lt;${escape(emailPreview.from.address)}&gt;</p>
+      <p><strong>Betreff:</strong> ${escape(emailPreview.subject)}</p>
+      <p><strong>Anhang:</strong> PDF-Revision ${escape(emailPreview.pdfRevisionLabel)} (${escape(emailPreview.pdfRevisionId)})</p>
+      ${issued ? '' : '<p class="muted">Die Rechnungsnummer ist bis zur Freigabe vorläufig. Nimmt der Mailserver die Nachricht an oder bleibt das Ergebnis unklar, wird diese Rechnungsfassung gesperrt.</p>'}
+      ${emailPreview.credentialRequired && !emailPreview.credentialAvailable ? '<p role="alert" class="notice error">Für diesen Computer ist kein SMTP-Passwort eingerichtet. Richten Sie es unter Einstellungen → Allgemein ein.</p>' : ''}
+      <label>HTML-Nachricht<textarea readonly rows="8">${escape(emailPreview.html)}</textarea></label>
+      <label>Klartextnachricht<textarea readonly rows="6">${escape(emailPreview.text)}</textarea></label>
+      <label class="checkbox"><input type="checkbox" data-email-confirm ${emailPreview.confirmed ? 'checked' : ''}> Empfänger, Nachricht und PDF-Revision geprüft; Versand jetzt ausdrücklich bestätigen</label>
+      <div class="row"><button type="button" class="action primary" data-action="confirm-invoice-email" ${!emailPreview.confirmed || (emailPreview.credentialRequired && !emailPreview.credentialAvailable) ? 'disabled' : ''}>E-Mail jetzt senden</button><button type="button" class="action" data-action="cancel-invoice-email">Abbrechen</button></div>`
+      : issued ? `<label>Empfänger-E-Mail-Adresse<input type="email" autocomplete="email" maxlength="320" data-invoice-email-recipient value="${escape(invoiceState.emailRecipientInput ?? invoiceState.emailRecipient)}"></label>
+      <p class="muted">Die Versandadresse wird separat gespeichert. Rechnung und PDF bleiben unverändert.</p>
+      <div class="row"><button type="button" class="action" data-action="save-invoice-email-recipient" ${invoiceEmailRecipientChanged() ? '' : 'disabled'}>Versandadresse speichern</button><button type="button" class="action primary" data-action="prepare-invoice-email" ${invoiceState.emailRecipient && !invoiceEmailRecipientChanged() ? '' : 'disabled'}>E-Mail senden</button></div>` : ''}
+    ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt => {
+      const time = new Date(attempt.createdAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+      return `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong>
+        · <time datetime="${escape(attempt.createdAt)}">${escape(time)}</time> · Revision ${escape(attempt.pdfRevisionId)}
+        <p>Absender: ${escape(attempt.from)}<br>Empfänger: ${escape(attempt.to)}<br>Betreff: ${escape(attempt.subject)}</p>
+        <p>${escape(attempt.result)}</p>${pdfRevisions.some(revision => revision.id === attempt.pdfRevisionId)
+          ? `<button type="button" class="action" data-action="retry-invoice-email" data-attempt-id="${escape(attempt.id)}">Mit ursprünglicher PDF-Revision erneut prüfen</button>` : ''}</li>`;
+    }).join('')}</ol>` : '<p>Noch keine Versandversuche gespeichert.</p>'}
+  </section>` : '';
+  return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${emailReleasePending ? 'Freigabe per E-Mail läuft' : issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
     <div class="${issued ? 'form-row invoice-issued-actions' : 'row'}">${toolbar}</div></div>
     ${invoice.calendarSource ? `<p class="muted" data-calendar-source>Entwurf aus Kalender: ${escape(invoice.calendarSource.snapshot.title)} · ${escape(formatCalendarEventTime(invoice.calendarSource.snapshot))}</p>` : ''}
     ${issued ? '<p class="muted">Rechnungsnummer und Rechnungsdaten bleiben unverändert. Eine Neugestaltung speichert eine weitere PDF-Revision.</p>' : ''}
@@ -252,6 +293,7 @@ function invoiceEditor(invoice) {
       <label>Firma<input data-invoice-field="recipient.company" value="${escape(invoice.recipient.company)}" ${disabled}></label>
     </div><label>Straße und Hausnummer<input data-invoice-field="recipient.street" value="${escape(invoice.recipient.street)}" ${disabled}></label>
     <div class="fields"><label>PLZ<input data-invoice-field="recipient.postalCode" value="${escape(invoice.recipient.postalCode)}" ${disabled}></label><label>Ort<input data-invoice-field="recipient.city" value="${escape(invoice.recipient.city)}" ${disabled}></label></div>
+    ${issued ? '' : `<label>E-Mail-Adresse für den Rechnungsversand<input type="email" autocomplete="email" data-invoice-field="recipient.email" value="${escape(invoice.recipient.email || '')}" ${disabled}></label>`}
     <h2>Daten</h2><div class="fields">
       <label>Rechnungsdatum<input type="date" data-invoice-field="invoiceDate" value="${escape(invoice.invoiceDate)}" ${disabled}></label>
       <label>Leistungsdatum<input type="date" data-invoice-field="serviceDate" value="${escape(invoice.serviceDate)}" ${disabled}></label>
@@ -260,10 +302,10 @@ function invoiceEditor(invoice) {
       <label>Leistungsbeginn<input type="date" data-invoice-field="servicePeriodStart" value="${escape(invoice.servicePeriodStart)}" ${disabled}></label>
       <label>Leistungsende<input type="date" data-invoice-field="servicePeriodEnd" value="${escape(invoice.servicePeriodEnd)}" ${disabled}></label>
     </div>
-    <h2>Positionen</h2><div class="table-scroll"><table><thead><tr><th>Beschreibung</th><th>Menge</th><th>Einheit</th><th>Einzelpreis in Euro</th><th>Positionssumme</th>${issued ? '' : '<th></th>'}</tr></thead><tbody>${items}</tbody></table></div>
-    ${issued ? '' : '<div class="row"><button type="button" class="action" data-action="add-invoice-item">Position hinzufügen</button></div>'}
+    <h2>Positionen</h2><div class="table-scroll"><table><thead><tr><th>Beschreibung</th><th>Menge</th><th>Einheit</th><th>Einzelpreis in Euro</th><th>Positionssumme</th>${canEdit ? '<th></th>' : ''}</tr></thead><tbody>${items}</tbody></table></div>
+    ${canEdit ? '<div class="row"><button type="button" class="action" data-action="add-invoice-item">Position hinzufügen</button></div>' : ''}
     <p><strong>Gesamtsumme: <span data-invoice-total aria-live="polite" title="${escape(total.error)}">${escape(total.text)}</span></strong></p></div>
-    ${issued ? invoicePaymentsSection(invoice) : ''}`;
+    ${issued && !emailReleasePending ? invoicePaymentsSection(invoice) : ''}${emailPanel}`;
 }
 
 function letterEditor(letter) {
@@ -431,6 +473,11 @@ function clearEditor() {
   invoiceState.payments = [];
   invoiceState.paymentForm = { date: '', amount: '' };
   invoiceState.paymentEdit = null;
+  invoiceState.emailAttempts = [];
+  invoiceState.emailPreview = null;
+  invoiceState.emailRecipient = '';
+  invoiceState.emailRecipientInput = null;
+  invoiceState.emailReleasePending = false;
   letterState.revision = null;
   letterState.hasPdf = false;
   state.revision = null;
@@ -469,6 +516,36 @@ async function loadInvoiceSettings(folder = state.folder) {
   invoiceState.settingsRevision = loaded.revision;
   invoiceState.settingsDirty = false;
   invoiceState.template = template;
+}
+
+async function loadEmailSettings(folder = state.folder) {
+  const loading = { settings: null, revision: null, credentialAvailable: false, error: '' };
+  emailState = loading;
+  if (!folder) return;
+  try {
+    const loaded = await window.club.getEmailSettings();
+    if (emailState === loading && state.folder === folder) emailState = { ...loaded, error: '' };
+  } catch (error) {
+    if (emailState === loading && state.folder === folder) emailState.error = error.message;
+  }
+}
+
+async function loadInvoiceEmailAttempts(invoiceId, folder = state.folder) {
+  if (!folder || !invoiceId) {
+    invoiceState.emailAttempts = [];
+    return;
+  }
+  const attempts = await window.club.listInvoiceEmailAttempts(invoiceId, { folder });
+  if (state.folder === folder && invoiceState.invoice?.id === invoiceId) invoiceState.emailAttempts = attempts;
+}
+
+function adoptInvoiceRelease(record) {
+  invoiceState.issued = record.issued ?? null;
+  invoiceState.revision = record.revision;
+  invoiceState.selectedPdfRevision = record.issued?.pdfRevisions.at(-1)?.id ?? null;
+  invoiceState.emailReleasePending = record.emailReleasePending === true;
+  invoiceState.emailRecipient = record.emailRecipient ?? record.invoice.recipient.email ?? '';
+  invoiceState.emailRecipientInput = null;
 }
 
 function calendarServiceDates(event) {
@@ -551,13 +628,13 @@ async function createInvoiceFromCalendar(event) {
   };
   closePdfPreview(invoiceState.preview);
   invoiceState.invoice = invoice;
-  invoiceState.issued = null;
-  invoiceState.selectedPdfRevision = null;
+  adoptInvoiceRelease({ invoice, revision: null });
+  invoiceState.emailAttempts = [];
+  invoiceState.emailPreview = null;
   invoiceState.priceInputs = ['0,00'];
   invoiceState.payments = [];
   invoiceState.paymentForm = { date: '', amount: '' };
   invoiceState.paymentEdit = null;
-  invoiceState.revision = null;
   state.view = 'invoices';
   state.dirty = true;
   const reviewMessage = 'Kalendertermin übernommen. Prüfen und ergänzen Sie die Rechnungsangaben.';
@@ -835,7 +912,10 @@ async function adoptActiveFolder(result) {
   letterState.placeholdersRevision = letterSettings.placeholdersRevision;
   letterState.placeholdersDirty = false;
   clearEditor();
-  await Promise.all([loadCalendarConfig(), loadInvoiceSettings(result.folder), refresh()]);
+  await Promise.all([
+    loadCalendarConfig(), loadInvoiceSettings(result.folder), refresh(),
+    state.view === 'settings' ? loadEmailSettings(result.folder) : null
+  ]);
 }
 
 function notice() {
@@ -1545,6 +1625,27 @@ function clubSettingsCard() {
   </div>`;
 }
 
+function emailSettingsCard() {
+  const settings = emailState.settings;
+  const disabled = state.folder && settings ? '' : 'disabled';
+  const field = (key, label, type = 'text') =>
+    `<label>${label}<input type="${type}" data-email-setting="${key}" value="${escape(settings?.[key] ?? '')}" ${disabled}></label>`;
+  return `<div class="card">
+    <h2>E-Mail und SMTP</h2>
+    <p>Diese Absender- und Servereinstellungen werden mit dem aktiven Datenordner gespeichert. Das Passwort bleibt lokal auf diesem Computer und wird ausschließlich betriebssystemgeschützt abgelegt.</p>
+    ${emailState.error ? `<p role="alert" class="notice error">${escape(emailState.error)}</p>` : ''}
+    <div class="fields">${field('host', 'SMTP-Server')}${field('port', 'Port', 'number')}</div>
+    <div class="fields"><label>TLS-Modus<select data-email-setting="tlsMode" ${disabled}>
+      ${options([['none', 'Ohne TLS'], ['starttls', 'STARTTLS'], ['implicit', 'Implizites TLS']], settings?.tlsMode)}
+    </select></label>${field('username', 'SMTP-Benutzername (optional)')}</div>
+    <div class="fields">${field('senderName', 'Absendername')}${field('senderEmail', 'Absender-E-Mail-Adresse', 'email')}</div>
+    <label>SMTP-Passwort / App-Passwort<input type="password" data-email-password autocomplete="new-password" ${disabled}></label>
+    ${emailState.credentialAvailable ? '<p>Ein SMTP-Passwort ist lokal eingerichtet. Ein leeres Passwortfeld ändert es nicht.</p>' : settings?.username ? '<p role="alert">Für diesen Computer ist noch kein SMTP-Passwort eingerichtet.</p>' : ''}
+    <label class="checkbox"><input type="checkbox" data-email-clear-password ${disabled}> Lokal gespeichertes SMTP-Passwort löschen</label>
+    <button type="button" class="action primary" data-action="save-email-settings" ${disabled}>E-Mail-Einstellungen speichern</button>
+  </div>`;
+}
+
 function settingsView() {
   const selected = settingsTab === 'general' ? null : MODULES.find(([id]) => id === settingsTab);
   const tabs = [['general', 'Allgemein'], ...MODULES.map(([id, name]) => [id, name])];
@@ -1621,6 +1722,7 @@ function settingsView() {
           </ul>` : ''}
       </div>
       ${clubSettingsCard()}
+      ${emailSettingsCard()}
       <div class="card"><h2>Gemeinsame CSS-Datei für PDF-Dokumente</h2>
         <p>Diese CSS-Datei gilt für Sitzungsprotokolle, Rechnungen und Briefe in diesem Datenordner. Die Gestaltung der App bleibt unverändert.</p>
         <p class="path" data-protocol-css>${escape(state.protocolCss || 'Standardlayout wird verwendet')}</p>
@@ -1843,6 +1945,7 @@ async function changeView(view) {
   if (view === 'settings') {
     await loadCalendarConfig();
     await loadInvoiceSettings();
+    await loadEmailSettings();
   }
   if (view === 'invoices') await loadInvoiceSettings();
   if (view === 'calendar') {
@@ -1892,17 +1995,34 @@ async function run(action, target) {
       }
       break;
     }
+    case 'save-email-settings': {
+      if (!state.folder || !emailState.settings) throw new Error('Laden Sie die E-Mail-Einstellungen des aktiven Datenordners neu.');
+      const settings = { ...emailState.settings };
+      app.querySelectorAll('[data-email-setting]').forEach(input => {
+        settings[input.dataset.emailSetting] = input.dataset.emailSetting === 'port' ? Number(input.value) : input.value;
+      });
+      const password = app.querySelector('[data-email-password]').value;
+      const clearPassword = app.querySelector('[data-email-clear-password]').checked;
+      const result = await window.club.saveEmailSettings(settings, password, clearPassword, {
+        folder: state.folder, revision: emailState.revision
+      });
+      emailState.settings = result.settings;
+      emailState.revision = result.revision;
+      emailState.credentialAvailable = result.credentialAvailable;
+      setMessage('E-Mail-Einstellungen gespeichert. Zugangsdaten bleiben lokal auf diesem Computer.');
+      break;
+    }
     case 'new-invoice':
       if (!await confirmDiscard()) return;
       closePdfPreview(invoiceState.preview);
       invoiceState.invoice = blankInvoice();
-      invoiceState.issued = null;
-      invoiceState.selectedPdfRevision = null;
+      adoptInvoiceRelease({ invoice: invoiceState.invoice, revision: null });
+      invoiceState.emailAttempts = [];
+      invoiceState.emailPreview = null;
       invoiceState.priceInputs = ['0,00'];
       invoiceState.payments = [];
       invoiceState.paymentForm = { date: '', amount: '' };
       invoiceState.paymentEdit = null;
-      invoiceState.revision = null;
       state.dirty = true;
       setMessage('');
       break;
@@ -1913,17 +2033,92 @@ async function run(action, target) {
       if (!selected) throw new Error('Der Rechnungsentwurf wurde nicht gefunden.');
       closePdfPreview(invoiceState.preview);
       invoiceState.invoice = JSON.parse(JSON.stringify(selected.invoice));
-      invoiceState.issued = selected.issued || null;
-      invoiceState.selectedPdfRevision = selected.issued
-        ? selected.issued.pdfRevisions.at(-1).id
-        : null;
+      adoptInvoiceRelease(selected);
       invoiceState.priceInputs = selected.invoice.items.map(item => invoiceAmounts.formatCents(item.unitPriceCents).slice(0, -2));
       invoiceState.payments = selected.payments ? JSON.parse(JSON.stringify(selected.payments)) : [];
       invoiceState.paymentForm = { date: clubDates.localDate(), amount: '' };
       invoiceState.paymentEdit = null;
-      invoiceState.revision = selected.revision;
+      invoiceState.emailPreview = null;
+      invoiceState.emailAttempts = [];
       state.dirty = false;
+      await loadInvoiceEmailAttempts(selected.invoice.id);
       setMessage('');
+      break;
+    }
+    case 'save-invoice-email-recipient': {
+      const folder = state.folder;
+      const invoiceId = invoiceState.invoice.id;
+      const result = await window.club.saveInvoiceEmailRecipient(
+        invoiceId, invoiceState.emailRecipientInput ?? invoiceState.emailRecipient,
+        { folder, revision: invoiceState.revision });
+      if (state.folder === folder && invoiceState.invoice?.id === invoiceId) {
+        invoiceState.revision = result.revision;
+        invoiceState.emailRecipient = result.emailRecipient;
+        invoiceState.emailRecipientInput = null;
+        setMessage('Versandadresse gespeichert.');
+      }
+      break;
+    }
+    case 'prepare-invoice-email':
+    case 'retry-invoice-email': {
+      const releasing = !invoiceState.issued;
+      if (releasing && (state.dirty || !invoiceState.revision)) {
+        throw new Error('Speichern Sie den Rechnungsentwurf vor der Freigabe.');
+      }
+      const folder = state.folder;
+      const invoiceId = invoiceState.invoice.id;
+      const attemptId = action === 'retry-invoice-email' ? target.dataset.attemptId : null;
+      const revisionId = attemptId
+        ? invoiceState.emailAttempts.find(item => item.id === attemptId)?.pdfRevisionId
+        : invoiceState.selectedPdfRevision;
+      if (!releasing && !revisionId) throw new Error('Wählen Sie eine gespeicherte PDF-Revision aus.');
+      const preview = await window.club.previewInvoiceEmail(
+        invoiceId, revisionId, attemptId, releasing ? { folder, draftRevision: invoiceState.revision } : { folder });
+      if (state.folder !== folder || invoiceState.invoice?.id !== invoiceId) {
+        throw new Error('Der Datenordner oder die ausgewählte Rechnung hat sich geändert. Öffnen Sie die Rechnung erneut.');
+      }
+      invoiceState.emailPreview = { ...preview, confirmed: false };
+      setMessage('');
+      break;
+    }
+    case 'cancel-invoice-email':
+      invoiceState.emailPreview = null;
+      break;
+    case 'confirm-invoice-email': {
+      const preview = invoiceState.emailPreview;
+      if (!preview?.confirmed) throw new Error('Bestätigen Sie zuerst, dass Sie Empfänger, Nachricht und PDF-Revision geprüft haben.');
+      const folder = state.folder;
+      const invoiceId = invoiceState.invoice?.id;
+      const releasing = !invoiceState.issued;
+      let result;
+      let sendError;
+      try {
+        result = await window.club.sendInvoiceEmail(preview.token, true);
+      } catch (error) {
+        sendError = error;
+      }
+      if (state.folder === folder && invoiceState.invoice?.id === invoiceId) {
+        invoiceState.emailPreview = null;
+        try {
+          await refresh();
+          if (releasing) {
+            const record = invoiceState.invoices.find(item => item.invoice.id === invoiceId);
+            if (!record) throw new Error('Die Rechnung wurde nicht gefunden.');
+            adoptInvoiceRelease(record);
+            if (record.issued) invoiceState.paymentForm = { date: clubDates.localDate(), amount: '' };
+          }
+          await loadInvoiceEmailAttempts(invoiceId, folder);
+        } catch (error) {
+          if (sendError) throw new Error(`${sendError.message} Der Rechnungsstatus konnte nicht neu geladen werden: ${error.message}`);
+          throw error;
+        }
+      }
+      if (sendError) throw sendError;
+      const status = result.attempt.status;
+      const releaseNotice = !releasing ? '' :
+        status === 'accepted' ? ' Die Rechnung wurde freigegeben.' :
+        status === 'unclear' ? ' Die geprüfte Rechnungsfassung bleibt gesperrt.' : ' Die Rechnung bleibt ein Entwurf.';
+      setMessage(`${result.attempt.result}${releaseNotice}`, status !== 'accepted' || !result.historySaved);
       break;
     }
     case 'save-invoice':
@@ -1935,23 +2130,15 @@ async function run(action, target) {
     case 'issue-invoice': {
       if (state.dirty) throw new Error('Speichern Sie den Rechnungsentwurf vor der Ausstellung.');
       const result = await window.club.issueInvoice(invoiceState.invoice.id, invoiceState.revision, { folder: state.folder });
-      invoiceState.revision = result.revision;
-      invoiceState.issued = result.issued;
-      invoiceState.selectedPdfRevision = result.issued.pdfRevisions.at(-1).id;
+      adoptInvoiceRelease(result);
+      invoiceState.emailPreview = null;
       invoiceState.payments = [];
       invoiceState.paymentForm = { date: clubDates.localDate(), amount: '' };
       invoiceState.paymentEdit = null;
       state.dirty = false;
       await refresh();
+      await loadInvoiceEmailAttempts(result.invoice.id);
       setMessage(`Rechnung ${result.issued.number} wurde ausgestellt und unveränderlich gespeichert.`);
-      break;
-    }
-    case 'preview-invoice': {
-      const html = await window.club.previewInvoiceHtml(invoiceState.invoice, { folder: state.folder });
-      if (invoiceState.preview.url) URL.revokeObjectURL(invoiceState.preview.url);
-      invoiceState.preview.url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-      invoiceState.preview.error = false;
-      invoiceState.preview.open = true;
       break;
     }
     case 'redesign-invoice': {
@@ -2527,6 +2714,8 @@ async function run(action, target) {
 }
 
 document.addEventListener('click', async event => {
+  const releaseMenu = app.querySelector('.invoice-release details[open]');
+  if (releaseMenu && !releaseMenu.contains(event.target)) releaseMenu.open = false;
   const target = event.target.closest('button');
   if (!target || target.disabled || target.closest('.folder-switch-dialog, .confirmation-dialog') ||
       target.matches('[data-attendance-edit], [data-attendance-pill], [data-attendance-move]')) return;
@@ -2650,6 +2839,12 @@ function stopPreviewResize(event) {
 app.addEventListener('pointerup', stopPreviewResize);
 app.addEventListener('pointercancel', stopPreviewResize);
 app.addEventListener('keydown', event => {
+  const releaseMenu = event.target.closest('.invoice-release details[open]');
+  if (event.key === 'Escape' && releaseMenu) {
+    releaseMenu.open = false;
+    releaseMenu.querySelector('summary').focus();
+    return;
+  }
   if (event.key === 'Enter' && event.target.matches('.meeting-task-responsible')) event.preventDefault();
   if (!event.target.matches('[data-preview-splitter]')) return;
   const stage = app.querySelector('.meeting-stage');
@@ -2759,6 +2954,13 @@ app.addEventListener('change', async event => {
 
 app.addEventListener('input', event => {
   const target = event.target;
+  if (target.hasAttribute('data-invoice-email-recipient')) {
+    invoiceState.emailRecipientInput = target.value;
+    const changed = invoiceEmailRecipientChanged();
+    app.querySelector('[data-action="save-invoice-email-recipient"]').disabled = !changed;
+    app.querySelector('[data-action="prepare-invoice-email"]').disabled = !invoiceState.emailRecipient || changed;
+    return;
+  }
   if (target.hasAttribute('data-payment-field')) {
     invoiceState.paymentForm[target.dataset.paymentField] = target.value;
     return;
@@ -2977,6 +3179,16 @@ window.club.onPrepareUpdate(async () => {
   }
 });
 
+app.addEventListener('change', event => {
+  if (!event.target.matches('[data-email-confirm]') || !invoiceState.emailPreview) return;
+  invoiceState.emailPreview.confirmed = event.target.checked;
+  const sendButton = app.querySelector('[data-action="confirm-invoice-email"]');
+  if (sendButton) {
+    sendButton.disabled = !event.target.checked ||
+      (invoiceState.emailPreview.credentialRequired && !invoiceState.emailPreview.credentialAvailable);
+  }
+});
+
 (async () => {
   const startup = window.club.awaitStartup();
   const [version, changelog] = await Promise.all([
@@ -3023,6 +3235,7 @@ window.club.onPrepareUpdate(async () => {
     if (!state.modules.meetings) state.view = MODULES.find(([id]) => state.modules[id])?.[0] || 'settings';
     // Ensure the view is available (handle null folder case)
     ensureAvailableView();
+    if (state.view === 'settings') await loadEmailSettings();
     state.meetings = state.folder ? await window.club.listMeetings() : [];
     letterState.letters = state.folder && state.view === 'letters' ? await window.club.listLetters() : [];
   } catch (error) {

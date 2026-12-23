@@ -141,6 +141,7 @@ async function invoiceRestartScenario(root) {
   const userData = path.join(root, 'settings');
   const invoiceId = process.env.CLUBMANAGER_INVOICE_ID;
   const calendarInvoiceId = process.env.CLUBMANAGER_CALENDAR_INVOICE_ID;
+  const emailAttemptCount = Number(process.env.CLUBMANAGER_INVOICE_EMAIL_ATTEMPTS || '0');
   if (!invoiceId) throw new Error('CLUBMANAGER_INVOICE_ID is required.');
   app.setVersion(require('../package.json').version);
   app.setPath('userData', userData);
@@ -184,6 +185,25 @@ async function invoiceRestartScenario(root) {
           ![...document.querySelectorAll('[data-invoice-field], [data-invoice-item-field]')].every(input => input.disabled) ||
           record.issued.pdfRevisions?.length !== 2) {
         throw new Error('The restarted app must restore the issued, read-only invoice');
+      }
+      const attempts = await window.club.listInvoiceEmailAttempts(record.invoice.id, { folder: ${JSON.stringify(folder)} });
+      if (attempts.length !== ${emailAttemptCount}) {
+        throw new Error('The invoice email history must survive restarting the app');
+      }
+      if (${emailAttemptCount} > 0) {
+        const history = document.querySelector('[data-action="retry-invoice-email"]')?.closest('li');
+        const firstAttempt = attempts[0];
+        if (document.querySelector('[data-invoice-email-recipient]')?.value !== firstAttempt.to) {
+          throw new Error('The saved dispatch address must be available after restart');
+        }
+        if (!history || !history.textContent.includes(firstAttempt.subject) ||
+            !history.textContent.includes(firstAttempt.from) ||
+            !history.textContent.includes(firstAttempt.to) ||
+            !history.textContent.includes(firstAttempt.pdfRevisionId) ||
+            history.querySelector('time')?.dateTime !== firstAttempt.createdAt ||
+            !history.textContent.includes('Vom SMTP-Server angenommen')) {
+          throw new Error('The saved email time, sender, recipient, subject, revision and outcome must be visible after restart');
+        }
       }
       const pdf = new Uint8Array(await window.club.readInvoicePdf(record.invoice.id, { folder: ${JSON.stringify(folder)} }));
       const previousPdf = new Uint8Array(await window.club.readInvoicePdf(
@@ -239,8 +259,8 @@ async function invoiceRestartScenario(root) {
     console.log('Electron invoice restart smoke test passed: issued data, calendar draft provenance, PDF revisions, preview and locked payments survive a new app process.');
   } finally {
     clearTimeout(timeout);
-    app.quit();
   }
+  app.quit();
 }
 
 async function main() {

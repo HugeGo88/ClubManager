@@ -44,6 +44,9 @@ A read-only view of an exported document PDF, not a live rendering of unsaved ed
 **Invoice draft**:
 An editable invoice that has not yet been issued.
 
+**Invoice release**:
+The transition from an **Invoice draft** to an **Issued invoice**, either manually or through an **Invoice email send** that was accepted or may have been accepted.
+
 **Issued invoice**:
 An invoice whose contents are fixed, regardless of whether it has been emailed or paid.
 
@@ -63,7 +66,7 @@ _Avoid_: invoice total
 An EPC payment QR code carrying the issued invoice's original total and bank-transfer details, not confirmation of payment or an updated outstanding balance.
 
 **Invoice email send**:
-An attempt to email an issued invoice to its recipient. Successful sending means acceptance by the outgoing mail server, not confirmed delivery or reading.
+An attempt to email an invoice to its recipient, either as part of **Invoice release** or after issuance. Successful sending means acceptance by the outgoing mail server, not confirmed delivery or reading.
 _Avoid_: delivery confirmation
 
 **Invoice template**:
