@@ -183,13 +183,45 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
     const invoice = (await window.webContents.executeJavaScript('window.club.listInvoices()'))
       .find(item => item.invoice.id === invoiceId);
     assert.ok(invoice?.issued, 'The test invoice must be issued');
-    assert.equal(invoice.invoice.recipient.email, 'alex@example.test');
+    assert.equal(invoice.invoice.recipient.email, '');
     const revisions = invoice.issued.pdfRevisions;
     const folderArg = JSON.stringify({ folder });
     const invoiceArg = JSON.stringify(invoiceId);
     const firstRevision = JSON.stringify(revisions[0].id);
     const originalPdf = Buffer.from(await window.webContents.executeJavaScript(
       `window.club.readInvoicePdf(${invoiceArg}, ${folderArg}, ${firstRevision})`));
+
+    await window.webContents.executeJavaScript(`(async () => {
+      const input = document.querySelector('[data-invoice-email-recipient]');
+      if (!input || input.disabled || input.value !== '') {
+        throw new Error('An issued invoice without an email address must allow setting a dispatch address');
+      }
+      const fill = value => {
+        const field = document.querySelector('[data-invoice-email-recipient]');
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      fill('alex@example.test,');
+      document.querySelector('[data-action="save-invoice-email-recipient"]').click();
+      const waitForNotice = async text => {
+        for (let i = 0; i < 200; i++) {
+          if (!document.body.inert && document.querySelector('.notice')?.textContent.includes(text)) return;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw new Error('Missing email address notice: ' + text);
+      };
+      await waitForNotice('gültige Empfänger-E-Mail-Adresse');
+      fill('alex@example.test');
+      document.querySelector('[data-action="save-invoice-email-recipient"]').click();
+      await waitForNotice('Versandadresse gespeichert');
+    })()`);
+    assert.equal(server.sessions.length, 0, 'Saving the address must not send an email');
+    const updated = (await window.webContents.executeJavaScript('window.club.listInvoices()'))
+      .find(item => item.invoice.id === invoiceId);
+    assert.deepEqual(updated.invoice, invoice.invoice, 'The original invoice data must remain unchanged');
+    assert.deepEqual(updated.issued, invoice.issued, 'The issued snapshot and PDF revisions must remain unchanged');
+    assert.deepEqual(Buffer.from(await window.webContents.executeJavaScript(
+      `window.club.readInvoicePdf(${invoiceArg}, ${folderArg}, ${firstRevision})`)), originalPdf);
 
     let preview = await window.webContents.executeJavaScript(
       `window.club.previewInvoiceEmail(${invoiceArg}, ${firstRevision}, null, ${folderArg})`);

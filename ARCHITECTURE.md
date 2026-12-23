@@ -156,9 +156,10 @@ settings.json in userData    user-selected data folder
   for letter and invoice templates; empty values are omitted.
   Issuance reserves a prefix/year/sequence number, freezes the
   invoice, issuer and optional club fields, and stores the initial PDF under `invoices/pdf/`.
-  Issued records cannot be edited or issued again. A deliberate layout
-  redesign reuses the frozen snapshot and must produce the same invoice XML
-  hash; it appends a PDF revision without changing invoice facts or number.
+  Issued invoice contents cannot be edited, and the invoice cannot be issued
+  again. A deliberate layout redesign reuses the frozen snapshot and must
+  produce the same invoice XML hash; it appends a PDF revision without changing
+  invoice facts or number.
   The invoice list shows the recipient name followed by the optional company.
   Recipient and issuer country codes are not editable in the UI: new values
   default to DE, while existing codes are preserved on edits and issuance.
@@ -171,10 +172,13 @@ settings.json in userData    user-selected data folder
   lock prevents concurrent saves, issuance and redesign of the same invoice.
   Number reservation uses exclusive file creation to avoid duplicate numbers
   across processes sharing the folder.
-  The optional recipient email address is stored with the invoice draft and
-  frozen on issuance; it is not printed in the invoice PDF. Invoice email
-  configuration (`email-settings.json`) is saved at the data-folder root and
-  contains only SMTP host, port, TLS mode, login name and sender identity.
+  A recipient email address from the draft is the initial default for sending.
+  The invoice detail can save a dispatch address after issuance as an optional
+  top-level `emailRecipient` field. The write uses the invoice lock and checks
+  the record revision without changing the frozen invoice, its snapshot or its
+  PDFs. Payments and PDF redesigns preserve the separate dispatch address.
+  Invoice email configuration (`email-settings.json`) is saved at the data-folder
+  root and contains only SMTP host, port, TLS mode, login name and sender identity.
   Passwords are encrypted in the local Electron user-data directory through
   `safeStorage`, keyed by a hash of the data-folder path; they are never written
   to the shared folder, settings file or attempt history. Another computer
@@ -187,8 +191,9 @@ settings.json in userData    user-selected data folder
   The main process creates the fixed, escaped German HTML message and its
   plain-text alternative, verifies the chosen saved PDF revision, and issues
   a short-lived, one-use confirmation token bound to the active data folder,
-  invoice, revision and SMTP settings revision. The renderer displays the
-  single recipient, sender, subject, both message forms and the selected revision;
+  invoice, selected PDF revision, recipient and SMTP settings revision. The
+  renderer displays the recipient, sender, subject, both message forms and the
+  selected revision;
   sending also requires an explicit confirmation checkbox. Nodemailer attaches
   the verified stored PDF bytes without recalculating the invoice.
   Attempts live below `invoices/email-attempts/`, protected by an
@@ -199,11 +204,11 @@ settings.json in userData    user-selected data folder
   Explicit SMTP rejections and failures before acceptance are
   distinguished from ambiguous network outcomes; interrupted pending attempts
   are shown as unclear after restart. A retry is manual, requires the same
-  confirmation and preserves the original attempt's PDF revision. If history
-  cannot be written after a network operation, the UI reports that separately
-  and does not claim durable history. Send operations retain their captured
-  folder context when the active folder changes; they do not mutate another
-  folder's invoice state. This is a reusable main-process capability, not a
+  confirmation and preserves the original attempt's recipient and PDF revision.
+  If history cannot be written after a network operation, the UI reports that
+  separately and does not claim durable history. Send operations retain their
+  captured folder context when the active folder changes; they do not mutate
+  another folder's invoice state. This is a reusable main-process capability, not a
   new sending surface in other modules.
   Prices are entered in euros but stored as integer cents; the shared invoice
   amount helpers calculate editor, list and document totals using exact
@@ -640,6 +645,8 @@ survival across an app restart — without the unrelated Electron flows.
 It also verifies confirmed invoice sending against a loopback SMTP server,
 including the alternative message formats and saved PDF bytes, rejection,
 unclear outcomes, manual retries, folder isolation and history after restart.
+It also verifies saving a missing dispatch address after issuance, without
+changing the invoice or attachment, and reusing it after restart.
 The pull-request workflow runs both suites, checks the smoke-test scripts for
 unused variables and syntax, and forbids browser-native alert, confirm, prompt
 and beforeunload prompts in renderer source. It provides a virtual display for

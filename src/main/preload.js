@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('club', {
   getEmailSettings: () => invoke('email:settings:get'),
   saveEmailSettings: (settings, password, clearPassword, base) => invoke('email:settings:set', settings, password, clearPassword, base),
   listInvoiceEmailAttempts: (id, base) => invoke('invoice-email:attempts', id, base),
+  saveInvoiceEmailRecipient: (id, address, base) => invoke('invoice-email:recipient:set', id, address, base),
   previewInvoiceEmail: (id, revisionId, retryAttemptId, base) => invoke('invoice-email:preview', id, revisionId, retryAttemptId, base),
   sendInvoiceEmail: (token, confirmed) => invoke('invoice-email:send', token, confirmed),
   getInvoiceTemplate: () => invoke('invoice-template:get'),

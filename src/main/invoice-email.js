@@ -24,6 +24,10 @@ const PRE_CONNECTION_CODES = new Set([
   'EDNS', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'
 ]);
 
+function validEmailAddress(address) {
+  return typeof address === 'string' && address.length <= 320 && EMAIL.test(address);
+}
+
 function validateSettings(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       typeof value.host !== 'string' || value.host.length > 253 ||
@@ -34,8 +38,7 @@ function validateSettings(value) {
       /[\r\n\u0000]/.test(value.username) ||
       typeof value.senderName !== 'string' || value.senderName.length > 200 ||
       /[\r\n\u0000]/.test(value.senderName) ||
-      typeof value.senderEmail !== 'string' || value.senderEmail.length > 320 ||
-      (value.senderEmail && !EMAIL.test(value.senderEmail))) {
+      (value.senderEmail !== '' && !validEmailAddress(value.senderEmail))) {
     throw new Error('Die E-Mail-Einstellungen sind ungültig.');
   }
   return {
@@ -189,10 +192,20 @@ function invoiceRecord(folder, invoiceId) {
   });
 }
 
-function buildMessage(record, settings, revisionId, recipient = record.invoice.recipient.email) {
-  if (!recipient || !EMAIL.test(recipient)) {
+function requireRecipient(recipient) {
+  if (!validEmailAddress(recipient)) {
     throw new Error('Geben Sie für diese Rechnung eine gültige Empfänger-E-Mail-Adresse an.');
   }
+}
+
+function saveRecipient(folder, invoiceId, expectedRevision, address) {
+  const emailRecipient = typeof address === 'string' ? address.trim() : address;
+  requireRecipient(emailRecipient);
+  return invoices.saveInvoiceEmailRecipient(folder, invoiceId, expectedRevision, emailRecipient);
+}
+
+function buildMessage(record, settings, revisionId, recipient = record.emailRecipient ?? record.invoice.recipient.email) {
+  requireRecipient(recipient);
   if (!settings.host || !settings.senderEmail || !settings.senderName) {
     throw new Error('Richten Sie zuerst die SMTP- und Absenderdaten für diesen Datenordner ein.');
   }
@@ -271,6 +284,9 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
     throw new Error('Eine Wiederholung muss die ursprüngliche PDF-Revision verwenden.');
   }
   const message = buildMessage(record, settingsResult.settings, revisionId, retry?.to);
+  if (options.expectedRecipient !== undefined && message.to !== options.expectedRecipient) {
+    throw new Error('Die Versandadresse hat sich seit der Vorschau geändert. Prüfen Sie die Nachricht erneut.');
+  }
   const pdf = await invoices.readInvoicePdf(folder, invoiceId, revisionId);
   const password = settingsResult.settings.username
     ? await credentials.getCredential(options.userData, folder, options.safeStorage)
@@ -353,4 +369,4 @@ async function send(folder, invoiceId, revisionId, retryAttemptId, options = {})
   }
 }
 
-module.exports = { DEFAULT_SETTINGS, loadSettings, saveSettings, listAttempts, preview, send, validateSettings };
+module.exports = { DEFAULT_SETTINGS, loadSettings, saveSettings, saveRecipient, listAttempts, preview, send, validateSettings };

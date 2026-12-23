@@ -166,6 +166,7 @@ items are still open, partially implemented, or ongoing design goals.
 - [x] Configure SMTP and sender identity per data folder, keep passwords in
   operating-system-protected computer-local storage, and send a reviewed issued
   invoice with a plain-text alternative and its selected stored PDF revision.
+  Save or correct the dispatch address after issuance without altering the invoice.
   Persist SMTP attempt outcomes; sending is explicit and never automatic (#44).
 - [x] Build the issued invoice layout with HTML and shared PDF CSS.
 - [x] Import and reset a folder-local HTML invoice template with documented

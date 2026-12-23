@@ -808,6 +808,11 @@ function registerHandlers() {
     if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
     return invoiceEmail.listAttempts(active, id);
   });
+  ipcMain.handle('invoice-email:recipient:set', (event, id, address, base) => serializeWrite(() => {
+    const active = requireFolder();
+    if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Rechnung neu.');
+    return invoiceEmail.saveRecipient(active, id, base.revision, address);
+  }));
   ipcMain.handle('invoice-email:preview', async (event, id, revisionId, retryAttemptId, base) => {
     for (const [token, confirmation] of emailConfirmations) {
       if (confirmation.expiresAt < Date.now()) emailConfirmations.delete(token);
@@ -822,6 +827,7 @@ function registerHandlers() {
     emailConfirmations.set(token, {
       folder: active, invoiceId: id, revisionId: preview.pdfRevisionId,
       retryAttemptId: preview.retryAttemptId, settingsRevision: preview.settingsRevision,
+      recipient: preview.to,
       expiresAt: Date.now() + 5 * 60 * 1000
     });
     return { ...preview, token };
@@ -842,7 +848,7 @@ function registerHandlers() {
       confirmation.revisionId,
       confirmation.retryAttemptId,
       {
-        confirmed, settingsRevision: confirmation.settingsRevision,
+        confirmed, settingsRevision: confirmation.settingsRevision, expectedRecipient: confirmation.recipient,
         userData: app.getPath('userData'), safeStorage
       }
     );

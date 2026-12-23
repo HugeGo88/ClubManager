@@ -462,7 +462,6 @@ async function invoiceDraftSmoke(window, calendarPort, setInvoiceFeed) {
     setValue('[data-invoice-field="recipient.street"]', 'Hauptstraße 1');
     setValue('[data-invoice-field="recipient.postalCode"]', '12345');
     setValue('[data-invoice-field="recipient.city"]', 'Musterstadt');
-    setValue('[data-invoice-field="recipient.email"]', 'alex@example.test');
     setValue('[data-invoice-item-field="description"]', 'Mitgliedsbeitrag');
     setValue('[data-invoice-item="0"][data-invoice-item-field="quantity"]', '2');
     setValue('[data-invoice-item="0"][data-invoice-item-field="unitPriceEuro"]', '3,50');

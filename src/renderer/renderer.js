@@ -12,7 +12,7 @@ const invoiceState = {
   settings: null, settingsRevision: null, settingsDirty: false,
   template: null, selectedPdfRevision: null,
   preview: { open: false, url: null, error: false },
-  emailAttempts: [], emailPreview: null
+  emailAttempts: [], emailPreview: null, emailRecipient: '', emailRecipientInput: null
 };
 let emailState = { settings: null, revision: null, credentialAvailable: false, error: '' };
 const listSearch = { meetings: '', letters: '', invoices: '' };
@@ -223,6 +223,11 @@ function invoicePaymentsSection(invoice) {
     ${form}</div>`;
 }
 
+function invoiceEmailRecipientChanged() {
+  return invoiceState.emailRecipientInput !== null &&
+    invoiceState.emailRecipientInput.trim() !== invoiceState.emailRecipient;
+}
+
 function invoiceEditor(invoice) {
   const issued = invoiceState.issued;
   const disabled = issued ? 'disabled' : '';
@@ -256,7 +261,9 @@ function invoiceEditor(invoice) {
       <label>Klartextnachricht<textarea readonly rows="6">${escape(emailPreview.text)}</textarea></label>
       <label class="checkbox"><input type="checkbox" data-email-confirm ${emailPreview.confirmed ? 'checked' : ''}> Empfänger, Nachricht und PDF-Revision geprüft; Versand jetzt ausdrücklich bestätigen</label>
       <div class="row"><button type="button" class="action primary" data-action="confirm-invoice-email" ${!emailPreview.confirmed || (emailPreview.credentialRequired && !emailPreview.credentialAvailable) ? 'disabled' : ''}>E-Mail jetzt senden</button><button type="button" class="action" data-action="cancel-invoice-email">Abbrechen</button></div>`
-      : `<p>Versand an: ${escape(invoice.recipient.email || 'Keine Empfängeradresse hinterlegt')}</p><div class="row"><button type="button" class="action primary" data-action="prepare-invoice-email">E-Mail-Versand prüfen</button></div>`}
+      : `<label>Empfänger-E-Mail-Adresse<input type="email" autocomplete="email" maxlength="320" data-invoice-email-recipient value="${escape(invoiceState.emailRecipientInput ?? invoiceState.emailRecipient)}"></label>
+      <p class="muted">Die Versandadresse wird separat gespeichert. Rechnung und PDF bleiben unverändert.</p>
+      <div class="row"><button type="button" class="action" data-action="save-invoice-email-recipient" ${invoiceEmailRecipientChanged() ? '' : 'disabled'}>Versandadresse speichern</button><button type="button" class="action primary" data-action="prepare-invoice-email" ${invoiceState.emailRecipient && !invoiceEmailRecipientChanged() ? '' : 'disabled'}>E-Mail-Versand prüfen</button></div>`}
     ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt => {
       const time = new Date(attempt.createdAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
       return `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong>
@@ -274,7 +281,7 @@ function invoiceEditor(invoice) {
       <label>Firma<input data-invoice-field="recipient.company" value="${escape(invoice.recipient.company)}" ${disabled}></label>
     </div><label>Straße und Hausnummer<input data-invoice-field="recipient.street" value="${escape(invoice.recipient.street)}" ${disabled}></label>
     <div class="fields"><label>PLZ<input data-invoice-field="recipient.postalCode" value="${escape(invoice.recipient.postalCode)}" ${disabled}></label><label>Ort<input data-invoice-field="recipient.city" value="${escape(invoice.recipient.city)}" ${disabled}></label></div>
-    <label>E-Mail-Adresse für den Rechnungsversand<input type="email" autocomplete="email" data-invoice-field="recipient.email" value="${escape(invoice.recipient.email || '')}" ${disabled}></label>
+    ${issued ? '' : `<label>E-Mail-Adresse für den Rechnungsversand<input type="email" autocomplete="email" data-invoice-field="recipient.email" value="${escape(invoice.recipient.email || '')}"></label>`}
     <h2>Daten</h2><div class="fields">
       <label>Rechnungsdatum<input type="date" data-invoice-field="invoiceDate" value="${escape(invoice.invoiceDate)}" ${disabled}></label>
       <label>Leistungsdatum<input type="date" data-invoice-field="serviceDate" value="${escape(invoice.serviceDate)}" ${disabled}></label>
@@ -456,6 +463,8 @@ function clearEditor() {
   invoiceState.paymentEdit = null;
   invoiceState.emailAttempts = [];
   invoiceState.emailPreview = null;
+  invoiceState.emailRecipient = '';
+  invoiceState.emailRecipientInput = null;
   letterState.revision = null;
   letterState.hasPdf = false;
   state.revision = null;
@@ -2013,9 +2022,25 @@ async function run(action, target) {
       invoiceState.revision = selected.revision;
       invoiceState.emailPreview = null;
       invoiceState.emailAttempts = [];
+      invoiceState.emailRecipient = selected.emailRecipient ?? selected.invoice.recipient.email ?? '';
+      invoiceState.emailRecipientInput = null;
       state.dirty = false;
       await loadInvoiceEmailAttempts(selected.invoice.id);
       setMessage('');
+      break;
+    }
+    case 'save-invoice-email-recipient': {
+      const folder = state.folder;
+      const invoiceId = invoiceState.invoice.id;
+      const result = await window.club.saveInvoiceEmailRecipient(
+        invoiceId, invoiceState.emailRecipientInput ?? invoiceState.emailRecipient,
+        { folder, revision: invoiceState.revision });
+      if (state.folder === folder && invoiceState.invoice?.id === invoiceId) {
+        invoiceState.revision = result.revision;
+        invoiceState.emailRecipient = result.emailRecipient;
+        invoiceState.emailRecipientInput = null;
+        setMessage('Versandadresse gespeichert.');
+      }
       break;
     }
     case 'prepare-invoice-email':
@@ -2073,6 +2098,10 @@ async function run(action, target) {
       invoiceState.revision = result.revision;
       invoiceState.issued = result.issued;
       invoiceState.selectedPdfRevision = result.issued.pdfRevisions.at(-1).id;
+      invoiceState.emailAttempts = [];
+      invoiceState.emailPreview = null;
+      invoiceState.emailRecipient = result.invoice.recipient.email ?? '';
+      invoiceState.emailRecipientInput = null;
       invoiceState.payments = [];
       invoiceState.paymentForm = { date: clubDates.localDate(), amount: '' };
       invoiceState.paymentEdit = null;
@@ -2894,6 +2923,13 @@ app.addEventListener('change', async event => {
 
 app.addEventListener('input', event => {
   const target = event.target;
+  if (target.hasAttribute('data-invoice-email-recipient')) {
+    invoiceState.emailRecipientInput = target.value;
+    const changed = invoiceEmailRecipientChanged();
+    app.querySelector('[data-action="save-invoice-email-recipient"]').disabled = !changed;
+    app.querySelector('[data-action="prepare-invoice-email"]').disabled = !invoiceState.emailRecipient || changed;
+    return;
+  }
   if (target.hasAttribute('data-payment-field')) {
     invoiceState.paymentForm[target.dataset.paymentField] = target.value;
     return;

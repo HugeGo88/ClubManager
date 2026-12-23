@@ -248,7 +248,7 @@ test('distinguishes explicit SMTP rejection from an ambiguous transport result',
     ['rejected', 'failed', 'failed', 'unclear']);
 });
 
-test('retries use the original PDF revision even after a redesign', async t => {
+test('new sends keep the updated address after payments and redesign, while retries keep the original recipient and PDF', async t => {
   const { folder, invoice, issued } = await issuedFolder(t);
   const saved = await configure(folder);
   const first = await email.send(folder, invoice.id, 'initial', null, {
@@ -258,14 +258,21 @@ test('retries use the original PDF revision even after a redesign', async t => {
       close() {}
     })
   });
-  const redesigned = await invoices.redesignInvoice(folder, invoice.id, issued.revision, async () => ({
+  const address = 'billing@example.test';
+  const updated = await email.saveRecipient(folder, invoice.id, issued.revision, address);
+  const payment = await invoices.recordInvoicePayment(folder, invoice.id, updated.revision, {
+    date: '2026-11-25', amountCents: 5000
+  });
+  const redesigned = await invoices.redesignInvoice(folder, invoice.id, payment.revision, async () => ({
     pdf: Buffer.from('%PDF-redesigned'),
     xml: '<Invoice />'
   }));
+  assert.equal((await email.preview(folder, invoice.id, redesigned.issued.pdfRevisions[1].id, null)).to, address);
   await assert.rejects(email.preview(folder, invoice.id, redesigned.issued.pdfRevisions[1].id, first.attempt.id), /ursprüngliche PDF-Revision/);
   const preview = await email.preview(folder, invoice.id, first.attempt.pdfRevisionId, first.attempt.id);
   assert.equal(preview.pdfRevisionId, first.attempt.pdfRevisionId);
   assert.equal(preview.retryAttemptId, first.attempt.id);
+  assert.equal(preview.to, first.attempt.to);
   let attachment;
   const retry = await email.send(folder, invoice.id, preview.pdfRevisionId, first.attempt.id, {
     confirmed: true, settingsRevision: preview.settingsRevision,
@@ -279,7 +286,21 @@ test('retries use the original PDF revision even after a redesign', async t => {
   });
   assert.equal(retry.attempt.retryOf, first.attempt.id);
   assert.equal(retry.attempt.pdfRevisionId, 'initial');
+  assert.equal(retry.attempt.to, first.attempt.to);
   assert.deepEqual(attachment, await invoices.readInvoicePdf(folder, invoice.id, 'initial'));
+});
+
+test('changing the saved dispatch address invalidates an earlier confirmation and rejects stale edits', async t => {
+  const { folder, invoice, issued } = await issuedFolder(t);
+  await configure(folder);
+  const preview = await email.preview(folder, invoice.id, 'initial', null);
+  await email.saveRecipient(folder, invoice.id, issued.revision, 'billing@example.test');
+  await assert.rejects(email.saveRecipient(folder, invoice.id, issued.revision, 'other@example.test'), /geändert/);
+  await assert.rejects(email.send(folder, invoice.id, 'initial', null, {
+    confirmed: true, settingsRevision: preview.settingsRevision, expectedRecipient: preview.to,
+    createTransport: () => assert.fail('A stale confirmation must not reach SMTP')
+  }), /Versandadresse hat sich seit der Vorschau geändert/);
+  assert.deepEqual(await email.listAttempts(folder, invoice.id), []);
 });
 
 test('refuses to send a stale preview after SMTP settings change', async t => {

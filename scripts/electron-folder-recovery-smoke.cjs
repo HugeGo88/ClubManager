@@ -193,6 +193,9 @@ async function invoiceRestartScenario(root) {
       if (${emailAttemptCount} > 0) {
         const history = document.querySelector('[data-action="retry-invoice-email"]')?.closest('li');
         const firstAttempt = attempts[0];
+        if (document.querySelector('[data-invoice-email-recipient]')?.value !== firstAttempt.to) {
+          throw new Error('The saved dispatch address must be available after restart');
+        }
         if (!history || !history.textContent.includes(firstAttempt.subject) ||
             !history.textContent.includes(firstAttempt.from) ||
             !history.textContent.includes(firstAttempt.to) ||
