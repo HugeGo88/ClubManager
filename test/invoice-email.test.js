@@ -158,10 +158,19 @@ test('previews a specific issued PDF revision with escaped HTML and a plain-text
   await assert.rejects(email.preview(folder, 'not-a-uuid', null, null), /ungültige|nicht gefunden/i);
 });
 
-test('prevents sending an invalid recipient or when a saved PDF is unreadable', async t => {
+test('prevents sending when the recipient, configuration or saved PDF is invalid', async t => {
   const empty = await issuedFolder(t, '');
   await configure(empty.folder);
   await assert.rejects(email.preview(empty.folder, empty.invoice.id, 'initial', null), /gültige Empfänger/);
+  const malformed = await issuedFolder(t, 'alex@example.test,');
+  const settings = await configure(malformed.folder);
+  await assert.rejects(email.preview(malformed.folder, malformed.invoice.id, 'initial', null), /gültige Empfänger/);
+  await assert.rejects(email.send(malformed.folder, malformed.invoice.id, 'initial', null, {
+    confirmed: true,
+    settingsRevision: settings.revision,
+    createTransport: () => assert.fail('An invalid recipient must not reach the SMTP transport')
+  }), /gültige Empfänger/);
+  assert.deepEqual(await email.listAttempts(malformed.folder, malformed.invoice.id), []);
   const missingConfig = await issuedFolder(t);
   await assert.rejects(email.preview(missingConfig.folder, missingConfig.invoice.id, 'initial', null), /SMTP- und Absenderdaten/);
   const unreadable = await issuedFolder(t);

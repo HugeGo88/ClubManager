@@ -14,7 +14,7 @@ const invoiceState = {
   preview: { open: false, url: null, error: false },
   emailAttempts: [], emailPreview: null
 };
-const emailState = { settings: null, revision: null, credentialAvailable: false };
+let emailState = { settings: null, revision: null, credentialAvailable: false, error: '' };
 const listSearch = { meetings: '', letters: '', invoices: '' };
 const calendarState = {
   config: null, events: [], fetchedAt: null, stale: false, loading: false, error: '', request: 0, month: new Date()
@@ -257,9 +257,13 @@ function invoiceEditor(invoice) {
       <label class="checkbox"><input type="checkbox" data-email-confirm ${emailPreview.confirmed ? 'checked' : ''}> Empfänger, Nachricht und PDF-Revision geprüft; Versand jetzt ausdrücklich bestätigen</label>
       <div class="row"><button type="button" class="action primary" data-action="confirm-invoice-email" ${!emailPreview.confirmed || (emailPreview.credentialRequired && !emailPreview.credentialAvailable) ? 'disabled' : ''}>E-Mail jetzt senden</button><button type="button" class="action" data-action="cancel-invoice-email">Abbrechen</button></div>`
       : `<p>Versand an: ${escape(invoice.recipient.email || 'Keine Empfängeradresse hinterlegt')}</p><div class="row"><button type="button" class="action primary" data-action="prepare-invoice-email">E-Mail-Versand prüfen</button></div>`}
-    ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt =>
-      `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong> · ${escape(formatDate(attempt.createdAt.slice(0, 10)))} · ${escape(attempt.to)} · Revision ${escape(attempt.pdfRevisionId)}<p>${escape(attempt.result)}</p><button type="button" class="action" data-action="retry-invoice-email" data-attempt-id="${escape(attempt.id)}">Mit ursprünglicher PDF-Revision erneut prüfen</button></li>`
-    ).join('')}</ol>` : '<p>Noch keine Versandversuche gespeichert.</p>'}
+    ${invoiceState.emailAttempts.length ? `<h3>Versandhistorie</h3><ol>${invoiceState.emailAttempts.map(attempt => {
+      const time = new Date(attempt.createdAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+      return `<li><strong>${escape(({ pending: 'Läuft', accepted: 'Vom SMTP-Server angenommen', rejected: 'Abgelehnt', failed: 'Vor Annahme fehlgeschlagen', unclear: 'Ergebnis unklar' })[attempt.status])}</strong>
+        · <time datetime="${escape(attempt.createdAt)}">${escape(time)}</time> · Revision ${escape(attempt.pdfRevisionId)}
+        <p>Absender: ${escape(attempt.from)}<br>Empfänger: ${escape(attempt.to)}<br>Betreff: ${escape(attempt.subject)}</p>
+        <p>${escape(attempt.result)}</p><button type="button" class="action" data-action="retry-invoice-email" data-attempt-id="${escape(attempt.id)}">Mit ursprünglicher PDF-Revision erneut prüfen</button></li>`;
+    }).join('')}</ol>` : '<p>Noch keine Versandversuche gespeichert.</p>'}
   </section>` : '';
   return `<div class="topline"><div><h1>${issued ? `Rechnung ${escape(issued.number)}` : 'Rechnungsentwurf bearbeiten'}</h1><p class="status">${issued ? 'Ausgestellt · unveränderlich' : state.dirty ? 'Ungespeicherte Änderungen' : 'Gespeichert'}</p></div>
     <div class="${issued ? 'form-row invoice-issued-actions' : 'row'}">${toolbar}</div></div>
@@ -479,24 +483,29 @@ async function loadInvoiceSettings(folder = state.folder) {
     invoiceState.settings = null;
     invoiceState.settingsRevision = null;
     invoiceState.template = null;
-    emailState.settings = null;
-    emailState.revision = null;
-    emailState.credentialAvailable = false;
     return;
   }
-  const [loaded, template, email] = await Promise.all([
+  const [loaded, template] = await Promise.all([
     window.club.getInvoiceSettings(),
-    window.club.getInvoiceTemplate(),
-    window.club.getEmailSettings()
+    window.club.getInvoiceTemplate()
   ]);
   if (state.folder !== folder) return;
   invoiceState.settings = loaded.settings;
   invoiceState.settingsRevision = loaded.revision;
   invoiceState.settingsDirty = false;
   invoiceState.template = template;
-  emailState.settings = email.settings;
-  emailState.revision = email.revision;
-  emailState.credentialAvailable = email.credentialAvailable;
+}
+
+async function loadEmailSettings(folder = state.folder) {
+  const loading = { settings: null, revision: null, credentialAvailable: false, error: '' };
+  emailState = loading;
+  if (!folder) return;
+  try {
+    const loaded = await window.club.getEmailSettings();
+    if (emailState === loading && state.folder === folder) emailState = { ...loaded, error: '' };
+  } catch (error) {
+    if (emailState === loading && state.folder === folder) emailState.error = error.message;
+  }
 }
 
 async function loadInvoiceEmailAttempts(invoiceId, folder = state.folder) {
@@ -872,7 +881,10 @@ async function adoptActiveFolder(result) {
   letterState.placeholdersRevision = letterSettings.placeholdersRevision;
   letterState.placeholdersDirty = false;
   clearEditor();
-  await Promise.all([loadCalendarConfig(), loadInvoiceSettings(result.folder), refresh()]);
+  await Promise.all([
+    loadCalendarConfig(), loadInvoiceSettings(result.folder), refresh(),
+    state.view === 'settings' ? loadEmailSettings(result.folder) : null
+  ]);
 }
 
 function notice() {
@@ -1590,6 +1602,7 @@ function emailSettingsCard() {
   return `<div class="card">
     <h2>E-Mail und SMTP</h2>
     <p>Diese Absender- und Servereinstellungen werden mit dem aktiven Datenordner gespeichert. Das Passwort bleibt lokal auf diesem Computer und wird ausschließlich betriebssystemgeschützt abgelegt.</p>
+    ${emailState.error ? `<p role="alert" class="notice error">${escape(emailState.error)}</p>` : ''}
     <div class="fields">${field('host', 'SMTP-Server')}${field('port', 'Port', 'number')}</div>
     <div class="fields"><label>TLS-Modus<select data-email-setting="tlsMode" ${disabled}>
       ${options([['none', 'Ohne TLS'], ['starttls', 'STARTTLS'], ['implicit', 'Implizites TLS']], settings?.tlsMode)}
@@ -1901,6 +1914,7 @@ async function changeView(view) {
   if (view === 'settings') {
     await loadCalendarConfig();
     await loadInvoiceSettings();
+    await loadEmailSettings();
   }
   if (view === 'invoices') await loadInvoiceSettings();
   if (view === 'calendar') {
@@ -3154,6 +3168,7 @@ app.addEventListener('change', event => {
     if (!state.modules.meetings) state.view = MODULES.find(([id]) => state.modules[id])?.[0] || 'settings';
     // Ensure the view is available (handle null folder case)
     ensureAvailableView();
+    if (state.view === 'settings') await loadEmailSettings();
     state.meetings = state.folder ? await window.club.listMeetings() : [];
     letterState.letters = state.folder && state.view === 'letters' ? await window.club.listLetters() : [];
   } catch (error) {

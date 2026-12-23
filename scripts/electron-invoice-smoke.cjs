@@ -306,6 +306,37 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
       `window.club.listInvoiceEmailAttempts(${invoiceArg}, ${folderArg})`);
     assert.deepEqual(restoredHistory.map(attempt => attempt.status),
       ['accepted', 'rejected', 'unclear', 'accepted', 'accepted']);
+
+    await fs.writeFile(path.join(secondFolder, 'email-settings.json'), '{');
+    await window.webContents.executeJavaScript(`(async () => {
+      const waitFor = async test => {
+        for (let i = 0; i < 200; i++) {
+          if (!document.body.inert && test()) return;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw new Error('Timed out waiting for the SMTP settings folder switch');
+      };
+      const host = () => document.querySelector('[data-email-setting="host"]');
+      const folderSwitcher = () => document.querySelector('[data-folder-switcher]');
+      const switchTo = async folder => {
+        folderSwitcher().value = folder;
+        folderSwitcher().dispatchEvent(new Event('change', { bubbles: true }));
+        await waitFor(() => folderSwitcher().value === folder);
+      };
+      document.querySelector('[data-view="settings"]').click();
+      await waitFor(() => host()?.value === '127.0.0.1');
+      await switchTo(${JSON.stringify(secondFolder)});
+      if (host()?.value !== '' || !host()?.disabled ||
+          ![...document.querySelectorAll('.notice.error')].some(notice =>
+            notice.textContent.includes('Die E-Mail-Einstellungen konnten nicht gelesen werden'))) {
+        throw new Error('Unreadable SMTP settings must show an error without displaying the previous folder account');
+      }
+      document.querySelector('[data-view="meetings"]').click();
+      await waitFor(() => document.querySelector('[data-view="meetings"].active'));
+      await switchTo(${JSON.stringify(folder)});
+      document.querySelector('[data-view="settings"]').click();
+      await waitFor(() => host()?.value === '127.0.0.1');
+    })()`);
     return restoredHistory.length;
   } finally {
     await server.close();

@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   senderName: '',
   senderEmail: ''
 });
-const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/;
+const EMAIL = /^[\w!#$%&'*+/=?^`{|}~-]+(?:\.[\w!#$%&'*+/=?^`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const queues = new Map();
 const PRE_RESPONSE_COMMANDS = new Set(['CONN', 'EHLO', 'AUTH', 'MAIL FROM']);
 const PRE_DATA_COMMANDS = new Set(['EHLO', 'AUTH', 'MAIL FROM']);

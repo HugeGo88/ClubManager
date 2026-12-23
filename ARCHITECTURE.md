@@ -181,19 +181,22 @@ settings.json in userData    user-selected data folder
   must configure its own local password. On Linux, only the libsecret and
   KWallet secure-storage backends are accepted; unavailable or non-secure
   backends fail closed without a plaintext fallback.
+  General settings report unreadable SMTP configuration without displaying
+  another folder's settings or preventing use of other modules.
   The invoice detail view can preview and send one issued invoice at a time.
   The main process creates the fixed, escaped German HTML message and its
   plain-text alternative, verifies the chosen saved PDF revision, and issues
   a short-lived, one-use confirmation token bound to the active data folder,
   invoice, revision and SMTP settings revision. The renderer displays the
-  recipient, sender, subject, both message forms and the selected revision;
+  single recipient, sender, subject, both message forms and the selected revision;
   sending also requires an explicit confirmation checkbox. Nodemailer attaches
   the verified stored PDF bytes without recalculating the invoice.
   Attempts live below `invoices/email-attempts/`, protected by an
   inter-process lock. Each records the recipient, sender, subject, text body,
-  PDF revision, time, retry relation and outcome. A successful outcome means
-  SMTP acceptance only, never delivery or reading. Explicit SMTP rejections and
-  failures before acceptance are
+  PDF revision, time, retry relation and outcome. The history shows the time,
+  sender, recipient, subject, PDF revision and outcome after restart.
+  A successful outcome means SMTP acceptance only, never delivery or reading.
+  Explicit SMTP rejections and failures before acceptance are
   distinguished from ambiguous network outcomes; interrupted pending attempts
   are shown as unclear after restart. A retry is manual, requires the same
   confirmation and preserves the original attempt's PDF revision. If history
@@ -634,6 +637,9 @@ both actual PDFs, reload, preview/download, fresh-process revision checks and
 the payment workflow — partial payment, overpayment rejection, entry editing
 and deletion, the GiroCode warning, the permanent full-payment lock and its
 survival across an app restart — without the unrelated Electron flows.
+It also verifies confirmed invoice sending against a loopback SMTP server,
+including the alternative message formats and saved PDF bytes, rejection,
+unclear outcomes, manual retries, folder isolation and history after restart.
 The pull-request workflow runs both suites, checks the smoke-test scripts for
 unused variables and syntax, and forbids browser-native alert, confirm, prompt
 and beforeunload prompts in renderer source. It provides a virtual display for
