@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('club', {
   resetInvoiceTemplate: () => invoke('invoice-template:reset'),
   saveInvoiceSettings: (settings, base) => invoke('invoices:settings:set', settings, base),
   listInvoices: () => invoke('invoices:list'),
+  getInvoiceStatistics: base => invoke('invoices:statistics', base),
   saveInvoice: (invoice, revision, base) => invoke('invoices:save', invoice, revision, base),
   issueInvoice: (id, revision, base) => invoke('invoices:issue', id, revision, base),
   redesignInvoice: (id, revision, base) => invoke('invoices:redesign', id, revision, base),

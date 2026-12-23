@@ -19,6 +19,7 @@ const listSearch = { meetings: '', letters: '', invoices: '' };
 const calendarState = {
   config: null, events: [], fetchedAt: null, stale: false, loading: false, error: '', request: 0, month: new Date()
 };
+const invoiceStatisticsState = { records: null, error: '', request: 0, year: String(new Date().getFullYear()), month: '' };
 let manual = null;
 const taskView = { search: '', responsible: '', sort: 'date', direction: 'descending', expanded: '', showCompleted: false };
 const decisionView = { search: '', result: '', expanded: '' };
@@ -488,11 +489,11 @@ function clearEditor() {
 
 function ensureAvailableView() {
   const module = ['tasks', 'decisions', 'tops', 'statistics'].includes(state.view) ? 'meetings' : state.view;
-  const availableModule = state.view === 'calendar' ? 'invoices' : module;
+  const availableModule = ['calendar', 'invoice-statistics'].includes(state.view) ? 'invoices' : module;
   
   // If folder is null, disable all data operations (meetings, letters, calendar)
   const isFolderMissing = state.folder === null;
-  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar'].includes(state.view);
+  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar', 'invoice-statistics'].includes(state.view);
   
   if (!['settings', 'manual', 'changelog'].includes(state.view) && (!state.modules[availableModule] || (isFolderMissing && isDataView))) {
     state.view = MODULES.find(([id]) => state.modules[id])?.[0] || 'settings';
@@ -884,6 +885,9 @@ async function refreshFolderModules({ onlyIfFolder = false, onReloadError = erro
 }
 
 async function adoptActiveFolder(result) {
+  invoiceStatisticsState.request++;
+  invoiceStatisticsState.records = null;
+  invoiceStatisticsState.error = '';
   if (state.folder !== result.folder) {
     expandedMeetingContents.clear();
     invoiceState.settings = null;
@@ -1513,6 +1517,7 @@ function statisticsView() {
       <tbody>${points.map(point => `<tr><td>${escape(formatDate(point.date))}</td><td>${point.open}</td></tr>`).join('')}</tbody></table>
     </details>`;
   }
+
   return `<div class="topline"><div><h1>Statistiken</h1><p>Aufgaben aus gespeicherten Sitzungen.</p></div>${button('refresh-statistics', 'Statistiken neu laden')}</div>
     <div class="statistics-summary">
       <div class="card"><h2>Offen</h2><strong data-stat-open>${open}</strong></div>
@@ -1525,6 +1530,35 @@ function statisticsView() {
       <p>Nachträglich hinzugefügte, gelöschte oder wieder geöffnete Aufgaben und geänderte Sitzungsdaten können den historischen Verlauf verfälschen; eine vollständige Historie wird nicht gespeichert.</p>
       ${chart}
     </section>`;
+}
+
+function invoiceStatisticsView() {
+  const { records, error, year, month } = invoiceStatisticsState;
+  let content = error ? `<p role="alert" class="notice error">${escape(error)}</p>` : '<p role="status">Statistik wird geladen …</p>';
+  if (records) {
+    try {
+      const summary = invoiceStatistics.summarize(records, year, month);
+      const fields = [
+        ['drafts', 'Entwürfe'], ['issued', 'Ausgestellt'], ['sent', 'Per SMTP angenommen'],
+        ['partial', 'Teilweise bezahlt'], ['paid', 'Vollständig bezahlt'], ['overdue', 'Überfällig'],
+        ['issuedCents', 'Ausgestellte Rechnungssumme'], ['paymentCents', 'Zahlungseingänge'],
+        ['remainingCents', 'Aktueller Restbetrag'], ['overdueCents', 'Davon überfällig']
+      ];
+      content = `<div class="statistics-summary">${fields.map(([key, label]) =>
+        `<div class="card"><h2>${label}</h2><strong data-invoice-stat="${key}">${key.endsWith('Cents') ? escape(invoiceAmounts.formatCents(summary[key])) : summary[key]}</strong></div>`
+      ).join('')}</div>`;
+    } catch (failure) {
+      content = `<p role="alert" class="notice error">${escape(failure.message)}</p>`;
+    }
+  }
+  return `<div class="topline"><div><h1>Rechnungsstatistiken</h1><p>Gespeicherte Rechnungen des aktiven Datenordners.</p></div>${button('refresh-invoice-statistics', 'Neu laden')}</div>
+    <div class="fields"><label>Jahr<input type="number" min="1" max="9999" step="1" data-invoice-stat-year value="${escape(year)}"></label>
+    <label>Monat<select data-invoice-stat-month><option value="">Alle Monate</option>${Array.from({ length: 12 }, (_, index) => {
+    const value = String(index + 1).padStart(2, '0');
+    return `<option value="${value}" ${month === value ? 'selected' : ''}>${value}</option>`;
+  }).join('')}</select></label></div>
+    <p>Rechnungszahlen und ausgestellte Summen gelten für das Rechnungsdatum; Zahlungseingänge für das Zahlungsdatum. Restbeträge sind aktuell, kein historischer Stichtagsstand.</p>
+    <p>Merkmale können sich überschneiden. SMTP-Annahme bedeutet weder Zustellung noch Lesen; fehlgeschlagene oder unklare Versuche zählen nicht als Annahme.</p>${content}`;
 }
 
 function renderNavigation() {
@@ -1551,7 +1585,7 @@ function renderNavigation() {
   const toggle = document.querySelector('[data-action="toggle-meeting-nav"]');
   toggle.setAttribute('aria-expanded', String(meetingNavExpanded));
   document.querySelector('#meeting-subnav').hidden = !meetingNavExpanded;
-  document.querySelector('[data-view="invoices"]').classList.toggle('parent-active', state.view === 'calendar');
+  document.querySelector('[data-view="invoices"]').classList.toggle('parent-active', ['calendar', 'invoice-statistics'].includes(state.view));
   document.querySelector('[data-action="toggle-invoice-nav"]').setAttribute('aria-expanded', String(invoiceNavExpanded));
   document.querySelector('#invoice-subnav').hidden = !invoiceNavExpanded;
 }
@@ -1784,6 +1818,8 @@ function render() {
     content = invoiceState.invoice ? invoiceEditor(invoiceState.invoice) : '<div class="empty"><h1>Rechnungen</h1><p>Erstellen Sie einen Rechnungsentwurf oder wählen Sie einen aus der Liste aus.</p></div>';
   } else if (state.view === 'calendar') {
     content = calendarView();
+  } else if (state.view === 'invoice-statistics') {
+    content = invoiceStatisticsView();
   } else {
     const titles = { members: 'Mitglieder', invoices: 'Rechnungen', letters: 'Briefe' };
     content = `<h1>${titles[state.view]}</h1><div class="card"><p>Dieses Modul ist für eine spätere Version geplant.</p></div>`;
@@ -1872,7 +1908,7 @@ function scheduleTaskDateRefresh() {
 function updateForNewDay() {
   updateOverdueBadge();
   if (state.view === 'tasks') refreshTaskResults();
-  else if (state.view === 'statistics') render();
+  else if (['statistics', 'invoice-statistics'].includes(state.view)) render();
   scheduleTaskDateRefresh();
 }
 
@@ -1887,7 +1923,21 @@ async function refresh() {
   state.meetings = state.folder ? await window.club.listMeetings() : [];
   letterState.letters = state.folder && state.view === 'letters' ? await window.club.listLetters() : [];
   invoiceState.invoices = state.folder && state.view === 'invoices' ? await window.club.listInvoices() : [];
+  if (state.folder && state.view === 'invoice-statistics') await loadInvoiceStatisticsView();
   taskView.expanded = '';
+}
+
+async function loadInvoiceStatisticsView() {
+  const folder = state.folder;
+  const request = ++invoiceStatisticsState.request;
+  invoiceStatisticsState.records = null;
+  invoiceStatisticsState.error = '';
+  try {
+    const records = await window.club.getInvoiceStatistics({ folder });
+    if (request === invoiceStatisticsState.request && folder === state.folder) invoiceStatisticsState.records = records;
+  } catch (error) {
+    if (request === invoiceStatisticsState.request && folder === state.folder) invoiceStatisticsState.error = `Statistik konnte nicht geladen werden: ${error.message}`;
+  }
 }
 
 function refreshTaskResults() {
@@ -1919,10 +1969,10 @@ function refreshTopResults() {
 async function changeView(view) {
   if (view === state.view) return;
   const module = ['tasks', 'decisions', 'tops', 'statistics'].includes(view) ? 'meetings' : view;
-  const availableModule = view === 'calendar' ? 'invoices' : module;
+  const availableModule = ['calendar', 'invoice-statistics'].includes(view) ? 'invoices' : module;
   
   // Prevent navigation to data views when folder is null
-  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar'].includes(view);
+  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar', 'invoice-statistics'].includes(view);
   if (isDataView && state.folder === null) {
     setMessage('Datenordner nicht verfügbar. Wählen Sie einen Ordner in den Einstellungen aus.', true);
     return;
@@ -1960,6 +2010,7 @@ async function run(action, target) {
   const i = Number(target.dataset.index);
   switch (action) {
     case 'open-settings': await changeView('settings'); break;
+    case 'refresh-invoice-statistics': await loadInvoiceStatisticsView(); break;
     case 'reload-modules':
       if (await refreshFolderModules()) setMessage('Modul-Einstellungen wurden neu geladen.');
       break;
@@ -3111,6 +3162,18 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const target = event.target;
+  if (target.hasAttribute('data-invoice-stat-year') || target.hasAttribute('data-invoice-stat-month')) {
+    if (target.hasAttribute('data-invoice-stat-year')) {
+      const year = Number(target.value);
+      if (!Number.isInteger(year) || year < 1 || year > 9999) {
+        target.value = invoiceStatisticsState.year;
+        return;
+      }
+      invoiceStatisticsState.year = String(year).padStart(4, '0');
+    } else invoiceStatisticsState.month = target.value;
+    render();
+    return;
+  }
   if (target.hasAttribute('data-folder-switcher')) {
     (async () => {
       const selected = target.value;

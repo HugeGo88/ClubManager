@@ -256,6 +256,37 @@ settings.json in userData    user-selected data folder
   generated and the PDF is not silently regenerated. Payment writes use the
   same inter-process invoice lock and SHA-256 revision checks as other invoice
   writes, and a changed active folder is an explicit error.
+- Invoice statistics are available in one **Rechnungen → Statistiken** view.
+  A year filter and optional month filter select the period; an empty month
+  means all months in that year. Counts of drafts, issued invoices, invoices
+  with at least one accepted SMTP attempt, partially-paid invoices, fully-paid
+  invoices and overdue invoices are based on invoice date.
+  There is no separate unpaid count. Issued invoice totals are also grouped by
+  invoice date. Payment totals instead use each payment's date independently,
+  including payments for invoices outside the selected invoice-date period.
+  The current outstanding sum is the balance now on issued invoices in the
+  invoice-date period, not a historical period-end balance. Overdue is
+  evaluated against today's date and the due date and requires a positive
+  current balance; the overdue sum is the current balances of those overdue
+  invoices. Sent counts an invoice once if any SMTP attempt was accepted by the
+  outgoing server; it does not mean delivery or reading. Retries do not
+  double-count invoices, and unclear outcomes, explicit failures and
+  pre-acceptance failures do not count as accepted. Sent may overlap any
+  payment state; overdue may overlap a partially-paid state but not fully paid.
+  The statistics use only the
+  active data folder. Loading and aggregation failures are reported rather than
+  hidden behind partial or stale numbers.
+  [src/main/invoice-statistics.js](src/main/invoice-statistics.js) loads invoice
+  records and their SMTP attempt histories for the active folder;
+  [src/shared/invoice-statistics.js](src/shared/invoice-statistics.js)
+  aggregates the selected period, and the renderer provides the filters,
+  refresh action and summary cards.
+
+  | Issue evidence | Behavioral evidence |
+  | --- | --- |
+  | Scenario 14 | `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs): verifies the single navigation entry, year/month selection, displayed counts and sums, date-independent payment totals, accepted-attempt deduplication, refresh after payment edits, folder isolation and visible load errors. |
+  | Statistics part 15 | `invoice statistics aggregation: periods, overlapping states, payments and due boundaries` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js): verifies all-month/year and month periods, invoice-date totals versus payment-date totals, current balance, overlapping indicators, and the today/due-date overdue boundary. |
+  | Statistics part 16 | `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs): verifies the rendered count categories and totals, accepted SMTP versus failed/unclear attempts, overdue sum, active-folder behavior and error display. |
 - In Letters and Meetings, the renderer keeps the PDF preview open and at the
   same width when selecting another saved item from the list. It replaces the
   PDF with that item's export or shows a missing/unreadable message. Selection

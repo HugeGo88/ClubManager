@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { loadDataFolder: loadDataFolderBase, startupSequence, checkNetworkAvailable } = require('./startup');
 const invoiceDocument = require('./invoice-document');
 const invoiceEmail = require('./invoice-email');
+const { loadInvoiceStatistics } = require('./invoice-statistics');
 const emailCredentials = require('./email-credentials');
 const { createEpcQrCode } = require('./invoice-epc');
 
@@ -892,6 +893,13 @@ function registerHandlers() {
     }
   }));
   ipcMain.handle('invoices:list', () => invoices.listInvoices(requireFolder()));
+  ipcMain.handle('invoices:statistics', async (event, base) => {
+    const active = requireFolder();
+    if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Statistik neu.');
+    const records = await loadInvoiceStatistics(active);
+    if (folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie die Statistik neu.');
+    return records;
+  });
   ipcMain.handle('invoices:save', (event, invoice, revision, base) => serializeWrite(async () => {
     const active = requireFolder();
     if (base?.folder !== active) throw new Error('Der aktive Datenordner hat sich geändert. Laden Sie den Rechnungsentwurf neu.');
