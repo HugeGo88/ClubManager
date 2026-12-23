@@ -1,6 +1,6 @@
 process.env.TZ = 'Europe/Berlin';
 
-const { app, BrowserWindow, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
 const fsSync = require('node:fs');
@@ -1687,17 +1687,30 @@ async function main() {
     });
   });
   let startupWindowHandled = false;
+  let startupHandshakeObserved = false;
   app.on('browser-window-created', (event, window) => {
     if (window === splash || startupWindowHandled) return;
     startupWindowHandled = true;
     appWindowCreatedAfterSplashShown = Boolean(splash && splash.isVisible());
+    const appWindowInitiallyVisible = window.isVisible();
+    ipcMain.prependOnceListener('app:startup-complete', event => {
+      try {
+        assert.equal(event.sender, window.webContents, 'The app window reports startup completion');
+        assert.equal(appWindowInitiallyVisible, false, 'The app window is initially hidden');
+        assert.equal(window.isVisible(), false, 'The app window stays hidden until its first render is ready');
+        assert.ok(splash && splash.isVisible(), 'The splash screen remains visible while the app initializes');
+        startupHandshakeObserved = true;
+      } catch (error) {
+        console.error(error);
+        clearTimeout(timeout);
+        app.exit(1);
+      }
+    });
     window.webContents.once('did-finish-load', async () => {
       try {
         assert.equal(appWindowCreatedAfterSplashShown, true, 'The splash appears before the app window is created');
         assert.equal(app.commandLine.getSwitchValue('lang'), 'de-DE',
           'Chromium uses the German locale for native date controls');
-        assert.equal(window.isVisible(), false, 'The app window stays hidden until its first render is ready');
-        assert.ok(splash && splash.isVisible(), 'The splash screen remains visible while the app initializes');
         await window.webContents.executeJavaScript(`(async () => {
           for (let i = 0; i < 200 && document.querySelector('#app')?.dataset.modulesLoaded !== 'true'; i++) {
             await new Promise(resolve => setTimeout(resolve, 25));
@@ -1722,6 +1735,7 @@ async function main() {
           await new Promise(resolve => setTimeout(resolve, 10));
         }
         assert.equal(window.isVisible(), true, 'The app window appears after the first render');
+        assert.equal(startupHandshakeObserved, true, 'The startup handshake was observed before the app window appeared');
         for (let attempt = 0; attempt < 100 && !splash.isDestroyed(); attempt++) {
           await new Promise(resolve => setTimeout(resolve, 10));
         }

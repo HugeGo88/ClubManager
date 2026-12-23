@@ -641,7 +641,8 @@ minimum version in `.nvmrc` before running. Calendar cache-write failure tests
 inject an error at the atomic rename rather than relying on platform-specific
 directory permissions. The Electron smoke tests exercise the application through Electron, including
 meeting and letter draft decisions for folder and module transitions, navigation,
-settings, lists, conflicts and PDF export. They
+settings, lists, conflicts and PDF export. Startup visibility is checked at the
+renderer-ready IPC handshake rather than assuming it follows page load. They
 also verify the localized window-close discard/cancel flow, copied customizations,
 reset/default behavior, and PDF output when
 switching between two folders; separate processes verify unavailable-folder
