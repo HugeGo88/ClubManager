@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { summarize } = require('../src/shared/invoice-statistics');
+const { summarize, monthly } = require('../src/shared/invoice-statistics');
 const { loadInvoiceStatistics } = require('../src/main/invoice-statistics');
 const { initializeFolder } = require('../src/main/storage');
 const { saveInvoice } = require('../src/main/invoices');
@@ -35,6 +35,20 @@ test('invoice statistics aggregation: periods, overlapping states, payments and 
   assert.equal(january.paymentCents, 4001);
   assert.equal(january.remainingCents, 9999);
   assert.equal(summarize(records, '2026', '', '2027-01-01').overdue, 0);
+});
+
+test('invoice statistics monthly series groups issued totals by invoice date and payments by payment date', () => {
+  const records = [
+    { invoice: invoice('2026-12-01'), issued: true, payments: [{ date: '2027-01-02', amountCents: 4000 }, { date: '2026-12-05', amountCents: 1000 }] },
+    { invoice: invoice('2026-03-15'), issued: false, payments: [] },
+    { invoice: invoice('2025-12-31'), issued: true, payments: [{ date: '2026-03-01', amountCents: 2500 }] }
+  ];
+  const series = monthly(records, '2026');
+  assert.equal(series.length, 12);
+  assert.deepEqual(series[11], { month: '12', issuedCents: 10000, paymentCents: 1000 });
+  assert.deepEqual(series[2], { month: '03', issuedCents: 0, paymentCents: 2500 });
+  assert.equal(series.reduce((sum, entry) => sum + entry.issuedCents, 0), summarize(records, '2026', '', '2026-12-31').issuedCents);
+  assert.equal(series.reduce((sum, entry) => sum + entry.paymentCents, 0), summarize(records, '2026', '', '2026-12-31').paymentCents);
 });
 
 test('invoice statistics reads only the requested folder and reports missing or corrupt data', async t => {

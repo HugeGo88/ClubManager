@@ -39,5 +39,23 @@
     }
     return result;
   }
-  return Object.freeze({ summarize });
+
+  function monthly(records, year) {
+    const months = Array.from({ length: 12 }, (_, index) => ({
+      month: String(index + 1).padStart(2, '0'), issuedCents: 0, paymentCents: 0
+    }));
+    function add(date, key, value) {
+      if (!date.startsWith(`${year}-`)) return;
+      const entry = months[Number(date.slice(5, 7)) - 1];
+      if (!entry) return;
+      entry[key] += value;
+      if (!Number.isSafeInteger(entry[key])) throw new Error('Die Statistiksumme ist zu groß.');
+    }
+    for (const { invoice, issued, payments: entries = [] } of records) {
+      for (const payment of entries) add(payment.date, 'paymentCents', payment.amountCents);
+      if (issued) add(invoice.invoiceDate, 'issuedCents', amounts.calculateInvoiceTotal(invoice.items).cents);
+    }
+    return months;
+  }
+  return Object.freeze({ summarize, monthly });
 });

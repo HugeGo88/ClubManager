@@ -249,7 +249,12 @@ settings.json in userData    user-selected data folder
   state, the outstanding balance and the overdue flag (issued, outstanding
   balance, past due date) through the shared
   [src/shared/invoice-payments.js](src/shared/invoice-payments.js) helper.
-  The list displays the status as a badge. The detail view can record the
+  The list displays the status as a badge. A sidebar badge on **Rechnungen**
+  counts overdue invoices of the active folder (issued, not pending email
+  release, with the same overdue rule). The renderer loads the invoice list for
+  this count on every refresh while the module is enabled, re-evaluates it on
+  local day change, and hides the badge instead of failing other views when
+  invoices cannot be read. The detail view can record the
   entire outstanding balance for the entered payment date without a manual
   amount, after confirmation of the permanent lock.
   After a partial payment the invoice shows a visible warning that the GiroCode
@@ -280,12 +285,18 @@ settings.json in userData    user-selected data folder
   [src/main/invoice-statistics.js](src/main/invoice-statistics.js) loads invoice
   records and their SMTP attempt histories for the active folder;
   [src/shared/invoice-statistics.js](src/shared/invoice-statistics.js)
-  aggregates the selected period, and the renderer provides the filters,
-  refresh action and summary cards.
+  aggregates the selected period and, via `monthly`, the issued totals and
+  payments for each month of the selected year. The renderer provides the
+  filters, refresh action, summary cards and a monthly SVG bar chart (all 12
+  months, selected month highlighted, per-bar tooltips and a value table).
+  Summary cards in both statistics views use a 200px minimum width,
+  viewport-scaled numbers and wrapping titles so long amounts and labels stay
+  inside the cards.
 
   | Issue evidence | Named evidence |
   | --- | --- |
   | Scenario 14 | `invoice statistics aggregation: periods, overlapping states, payments and due boundaries` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js) covers period aggregation and due boundaries; `invoiceStatisticsSmoke` in [scripts/electron-invoice-smoke.cjs](scripts/electron-invoice-smoke.cjs) covers the single view, filters, displayed counts and sums, accepted-attempt deduplication, payment refresh and rendered behavior. |
+  | Monthly chart | `invoice statistics monthly series groups issued totals by invoice date and payments by payment date` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js) covers the monthly series; `invoiceStatisticsSmoke` checks the 12 bars, the selected-month highlight, a bar tooltip and that card text does not overflow. |
   | Statistics part 15 | `invoice statistics reads only the requested folder and reports missing or corrupt data` in [test/invoice-statistics.test.js](test/invoice-statistics.test.js) covers active-folder isolation and missing/corrupt data errors. |
   | Statistics part 16 | Reproducible documentation review, not a rendered-statistics test: verify the issue #46 behavior and evidence mapping in this section of `ARCHITECTURE.md`, the checked #46 invoice item under **Invoices** in `PRODUCT_IDEAS.md`, and **Rechnungsstatistiken** in `src/shared/manual.md`, including that unpaid counts are not displayed. |
 - In Letters and Meetings, the renderer keeps the PDF preview open and at the

@@ -288,6 +288,14 @@ async function invoiceStatisticsSmoke(window, folder, secondFolder) {
           drafts: '1', issued: '2', sent: '2', partial: '1', paid: '1', overdue: '1',
           issuedCents: '200,00 €', paymentCents: '100,00 €', remainingCents: '60,00 €', overdueCents: '60,00 €'
         })) expect(key, value);
+        if (document.querySelectorAll('[data-invoice-chart] [data-invoice-chart-bar$="-issuedCents"]').length !== 12) throw new Error('Expected twelve monthly issued bars');
+        if (!document.querySelector('[data-invoice-chart-highlight="12"]') || document.querySelectorAll('[data-invoice-chart-highlight]').length !== 1) throw new Error('Expected only December highlighted');
+        if (!document.querySelector('[data-invoice-chart-bar="12-paymentCents"] title')?.textContent.includes('100,00 €')) throw new Error('December payment bar tooltip is wrong');
+        for (const card of document.querySelectorAll('.statistics-summary .card')) {
+          for (const text of card.querySelectorAll('h2, strong')) {
+            if (text.scrollWidth > card.clientWidth) throw new Error('Statistics card text overflows: ' + text.textContent);
+          }
+        }
         select('[data-invoice-stat-year]', '2002');
         select('[data-invoice-stat-month]', '01');
         expect('issued', '1'); expect('sent', '0'); expect('paymentCents', '50,00 €');

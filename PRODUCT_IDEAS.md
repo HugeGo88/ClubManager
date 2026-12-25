@@ -194,6 +194,12 @@ items are still open, partially implemented, or ongoing design goals.
   or read; retries do not count an invoice more than once, and unclear or
   failed attempts do not count as accepted. Use only the active data folder
   and report errors instead of presenting misleading results (#46).
+- [x] Show a monthly bar chart in **Rechnungen → Statistiken** comparing issued
+  invoice totals (by invoice date) and payments (by payment date) for all 12
+  months of the selected year, highlighting a selected month, with tooltips and
+  a table of the values.
+- [x] Show a red sidebar badge on **Rechnungen** with the number of overdue
+  invoices, like the overdue-task badge.
 
 ### Members
 

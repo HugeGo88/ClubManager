@@ -958,6 +958,13 @@ async function invoicePaymentSmoke(window) {
       return color[0] > color[1] && color[0] > color[2];
     };
     if (!isRed(listBadge())) throw new Error('An overdue unpaid status badge must be red');
+    const navInvoiceBadge = () => document.querySelector('[data-overdue-invoice-badge]');
+    const overdueListCount = () => document.querySelectorAll('[data-action="select-invoice"] [data-invoice-overdue]').length;
+    const overdueBeforePayment = overdueListCount();
+    if (navInvoiceBadge().hidden || navInvoiceBadge().textContent !== String(overdueBeforePayment) ||
+        !document.querySelector('[data-view="invoices"]').getAttribute('aria-label').includes(overdueBeforePayment + ' überfällig')) {
+      throw new Error('The invoice navigation badge must count overdue invoices');
+    }
     if (parseFloat(getComputedStyle(listBadge()).borderRadius) < listBadge().offsetHeight / 2) {
       throw new Error('The payment status badge must be pill-shaped');
     }
@@ -1047,6 +1054,12 @@ async function invoicePaymentSmoke(window) {
         document.querySelector('[data-action="record-invoice-balance"]') ||
         paid.payments[1].amountCents !== 7000 || paid.payments[1].date !== paymentDate) {
       throw new Error('The invoice list must show the paid state');
+    }
+    const overdueAfterPayment = overdueListCount();
+    if (overdueAfterPayment !== overdueBeforePayment - 1 ||
+        navInvoiceBadge().hidden !== (overdueAfterPayment === 0) ||
+        (overdueAfterPayment && navInvoiceBadge().textContent !== String(overdueAfterPayment))) {
+      throw new Error('Paying an overdue invoice must update the invoice navigation badge');
     }
     const paidColorValue = getComputedStyle(listBadge()).color;
     const paidBackgroundValue = getComputedStyle(listBadge()).backgroundColor;
@@ -2670,7 +2683,7 @@ async function main() {
         assert.deepEqual(result.tasksBefore, [false, true]);
         assert.deepEqual(result.persistedChecks, [true, true]);
         assert.ok(result.absentBeforeExport);
-        assert.deepEqual(result.navigation, ['Sitzungen', 'Offene Aufgaben', 'Entscheidungen', 'Alle TOPs', 'Statistiken', 'Mitglieder', 'Rechnungen', 'Kalender', 'Briefe', 'Handbuch', 'Versionsverlauf', 'Einstellungen']);
+        assert.deepEqual(result.navigation, ['Sitzungen', 'Offene Aufgaben', 'Entscheidungen', 'Alle TOPs', 'Statistiken', 'Mitglieder', 'Rechnungen', 'Kalender', 'Statistiken', 'Briefe', 'Handbuch', 'Versionsverlauf', 'Einstellungen']);
         assert.deepEqual(result.visibleNavigation.map(item => item.text), result.navigation);
         assert.ok(result.visibleNavigation.every(item => item.visible), 'Navigation labels must be visible next to their icons: ' +
           result.visibleNavigation.filter(item => !item.visible).map(item => item.text).join(', '));
