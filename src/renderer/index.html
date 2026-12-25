@@ -27,11 +27,12 @@
       <button data-view="members" data-module-view="members" title="Mitglieder" aria-label="Mitglieder"><span class="nav-icon material-icons" aria-hidden="true">groups</span><span class="nav-label">Mitglieder</span></button>
       <div class="invoice-nav" data-module-nav="invoices">
         <div class="module-nav-row">
-          <button class="module-nav-heading" data-view="invoices" data-module-view="invoices" title="Rechnungen" aria-label="Rechnungen"><span class="nav-icon material-icons" aria-hidden="true">receipt_long</span><span class="nav-label">Rechnungen</span></button>
+          <button class="module-nav-heading" data-view="invoices" data-module-view="invoices" title="Rechnungen" aria-label="Rechnungen"><span class="task-nav-icon"><span class="nav-icon material-icons" aria-hidden="true">receipt_long</span><span class="task-badge" data-overdue-invoice-badge hidden aria-hidden="true"></span></span><span class="nav-label">Rechnungen</span></button>
           <button class="module-nav-toggle" type="button" data-action="toggle-invoice-nav" title="Untermenü für Rechnungen" aria-label="Untermenü für Rechnungen" aria-expanded="true" aria-controls="invoice-subnav"><svg class="nav-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
         </div>
         <div id="invoice-subnav" class="invoice-subnav">
           <button data-view="calendar" data-module-view="invoices" title="Kalender" aria-label="Kalender"><span class="nav-icon material-icons" aria-hidden="true">calendar_month</span><span class="nav-label">Kalender</span></button>
+          <button data-view="invoice-statistics" data-module-view="invoices" title="Statistiken" aria-label="Statistiken"><span class="nav-icon material-icons" aria-hidden="true">bar_chart</span><span class="nav-label">Statistiken</span></button>
         </div>
       </div>
       <button data-view="letters" data-module-view="letters" title="Briefe" aria-label="Briefe"><span class="nav-icon material-icons" aria-hidden="true">mail</span><span class="nav-label">Briefe</span></button>
@@ -45,6 +46,7 @@
   <script src="../shared/dates.js"></script>
   <script src="../shared/invoice-amounts.js"></script>
   <script src="../shared/invoice-payments.js"></script>
+  <script src="../shared/invoice-statistics.js"></script>
   <script src="../shared/task-statistics.js"></script>
   <script src="generated/markdown-editor.js"></script>
   <script src="renderer.js"></script>

@@ -19,6 +19,8 @@ const listSearch = { meetings: '', letters: '', invoices: '' };
 const calendarState = {
   config: null, events: [], fetchedAt: null, stale: false, loading: false, error: '', request: 0, month: new Date()
 };
+const invoiceStatisticsState = { records: null, error: '', request: 0, year: String(new Date().getFullYear()), month: '' };
+let invoiceBadgeRecords = [];
 let manual = null;
 const taskView = { search: '', responsible: '', sort: 'date', direction: 'descending', expanded: '', showCompleted: false };
 const decisionView = { search: '', result: '', expanded: '' };
@@ -488,11 +490,11 @@ function clearEditor() {
 
 function ensureAvailableView() {
   const module = ['tasks', 'decisions', 'tops', 'statistics'].includes(state.view) ? 'meetings' : state.view;
-  const availableModule = state.view === 'calendar' ? 'invoices' : module;
+  const availableModule = ['calendar', 'invoice-statistics'].includes(state.view) ? 'invoices' : module;
   
   // If folder is null, disable all data operations (meetings, letters, calendar)
   const isFolderMissing = state.folder === null;
-  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar'].includes(state.view);
+  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar', 'invoice-statistics'].includes(state.view);
   
   if (!['settings', 'manual', 'changelog'].includes(state.view) && (!state.modules[availableModule] || (isFolderMissing && isDataView))) {
     state.view = MODULES.find(([id]) => state.modules[id])?.[0] || 'settings';
@@ -884,6 +886,9 @@ async function refreshFolderModules({ onlyIfFolder = false, onReloadError = erro
 }
 
 async function adoptActiveFolder(result) {
+  invoiceStatisticsState.request++;
+  invoiceStatisticsState.records = null;
+  invoiceStatisticsState.error = '';
   if (state.folder !== result.folder) {
     expandedMeetingContents.clear();
     invoiceState.settings = null;
@@ -1513,6 +1518,7 @@ function statisticsView() {
       <tbody>${points.map(point => `<tr><td>${escape(formatDate(point.date))}</td><td>${point.open}</td></tr>`).join('')}</tbody></table>
     </details>`;
   }
+
   return `<div class="topline"><div><h1>Statistiken</h1><p>Aufgaben aus gespeicherten Sitzungen.</p></div>${button('refresh-statistics', 'Statistiken neu laden')}</div>
     <div class="statistics-summary">
       <div class="card"><h2>Offen</h2><strong data-stat-open>${open}</strong></div>
@@ -1527,9 +1533,77 @@ function statisticsView() {
     </section>`;
 }
 
+const invoiceMonthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+function invoiceMonthlyChart(series, year, selectedMonth) {
+  const max = Math.max(1, ...series.flatMap(entry => [entry.issuedCents, entry.paymentCents]));
+  const slot = 680 / 12;
+  const barWidth = 18;
+  const y = cents => 190 - cents / max * 160;
+  const money = cents => escape(invoiceAmounts.formatCents(cents));
+  const bars = series.map((entry, index) => {
+    const left = 100 + index * slot;
+    const label = `${invoiceMonthNames[index]} ${escape(year)}`;
+    const highlight = entry.month === selectedMonth
+      ? `<rect class="statistics-highlight" data-invoice-chart-highlight="${entry.month}" x="${left.toFixed(2)}" y="24" width="${slot.toFixed(2)}" height="166"></rect>` : '';
+    const bar = (key, cls, offset, name) => {
+      const top = y(entry[key]);
+      return `<rect class="${cls}" data-invoice-chart-bar="${entry.month}-${key}" x="${(left + slot / 2 + offset).toFixed(2)}" y="${top.toFixed(2)}" width="${barWidth}" height="${(190 - top).toFixed(2)}"><title>${label} – ${name}: ${money(entry[key])}</title></rect>`;
+    };
+    return `${highlight}${bar('issuedCents', 'statistics-bar-issued', -barWidth - 1, 'Ausgestellt')}${bar('paymentCents', 'statistics-bar-payment', 1, 'Zahlungseingänge')}
+      <text x="${(left + slot / 2).toFixed(2)}" y="210" text-anchor="middle">${invoiceMonthNames[index]}</text>`;
+  }).join('');
+  return `<section class="card"><h2>Monatsverlauf ${escape(year)}</h2>
+    <p>Ausgestellte Rechnungssummen nach Rechnungsdatum, Zahlungseingänge nach Zahlungsdatum.${selectedMonth ? ' Der ausgewählte Monat ist hervorgehoben.' : ''}</p>
+    <div class="statistics-legend"><span><i class="statistics-bar-issued"></i>Ausgestellte Rechnungssumme</span><span><i class="statistics-bar-payment"></i>Zahlungseingänge</span></div>
+    <svg class="statistics-chart" data-invoice-chart viewBox="0 0 800 230" role="img" aria-labelledby="invoice-chart-title invoice-chart-desc">
+      <title id="invoice-chart-title">Ausgestellte Summen und Zahlungseingänge je Monat ${escape(year)}</title>
+      <desc id="invoice-chart-desc">Zwei Balken je Monat. Die Werte stehen auch in der Tabelle darunter.</desc>
+      ${bars}
+      <line class="statistics-axis" x1="100" y1="30" x2="100" y2="190"></line>
+      <line class="statistics-axis" x1="100" y1="190" x2="780" y2="190"></line>
+      <text x="94" y="35" text-anchor="end">${money(max)}</text><text x="94" y="195" text-anchor="end">0</text>
+    </svg>
+    <details class="statistics-data"><summary>Monatswerte als Tabelle anzeigen</summary>
+      <table><caption>Monatswerte ${escape(year)}</caption><thead><tr><th scope="col">Monat</th><th scope="col">Ausgestellte Rechnungssumme</th><th scope="col">Zahlungseingänge</th></tr></thead>
+      <tbody>${series.map((entry, index) => `<tr${entry.month === selectedMonth ? ' class="selected"' : ''}><td>${invoiceMonthNames[index]} ${escape(year)}</td><td>${money(entry.issuedCents)}</td><td>${money(entry.paymentCents)}</td></tr>`).join('')}</tbody></table>
+    </details>
+  </section>`;
+}
+
+function invoiceStatisticsView() {
+  const { records, error, year, month } = invoiceStatisticsState;
+  let content = error ? `<p role="alert" class="notice error">${escape(error)}</p>` : '<p role="status">Statistik wird geladen …</p>';
+  if (records) {
+    try {
+      const summary = invoiceStatistics.summarize(records, year, month);
+      const fields = [
+        ['drafts', 'Entwürfe'], ['issued', 'Ausgestellt'], ['sent', 'Per SMTP angenommen'],
+        ['partial', 'Teilweise bezahlt'], ['paid', 'Vollständig bezahlt'], ['overdue', 'Überfällig'],
+        ['issuedCents', 'Ausgestellte Rechnungssumme'], ['paymentCents', 'Zahlungseingänge'],
+        ['remainingCents', 'Aktueller Restbetrag'], ['overdueCents', 'Davon überfällig']
+      ];
+      content = `<div class="statistics-summary">${fields.map(([key, label]) =>
+        `<div class="card"><h2>${label}</h2><strong data-invoice-stat="${key}">${key.endsWith('Cents') ? escape(invoiceAmounts.formatCents(summary[key])) : summary[key]}</strong></div>`
+      ).join('')}</div>${invoiceMonthlyChart(invoiceStatistics.monthly(records, year), year, month)}`;
+    } catch (failure) {
+      content = `<p role="alert" class="notice error">${escape(failure.message)}</p>`;
+    }
+  }
+  return `<div class="topline"><div><h1>Rechnungsstatistiken</h1><p>Gespeicherte Rechnungen des aktiven Datenordners.</p></div>${button('refresh-invoice-statistics', 'Neu laden')}</div>
+    <div class="fields"><label>Jahr<input type="number" min="1" max="9999" step="1" data-invoice-stat-year value="${escape(year)}"></label>
+    <label>Monat<select data-invoice-stat-month><option value="">Alle Monate</option>${Array.from({ length: 12 }, (_, index) => {
+    const value = String(index + 1).padStart(2, '0');
+    return `<option value="${value}" ${month === value ? 'selected' : ''}>${value}</option>`;
+  }).join('')}</select></label></div>
+    <p>Rechnungszahlen und ausgestellte Summen gelten für das Rechnungsdatum; Zahlungseingänge für das Zahlungsdatum. Restbeträge sind aktuell, kein historischer Stichtagsstand.</p>
+    <p>Merkmale können sich überschneiden. SMTP-Annahme bedeutet weder Zustellung noch Lesen; fehlgeschlagene oder unklare Versuche zählen nicht als Annahme.</p>${content}`;
+}
+
 function renderNavigation() {
   document.querySelector('.activity').classList.toggle('collapsed', state.sidebarCollapsed);
   updateOverdueBadge();
+  updateOverdueInvoiceBadge();
   const sidebarToggle = document.querySelector('[data-action="toggle-sidebar"]');
   sidebarToggle.setAttribute('aria-pressed', String(state.sidebarCollapsed));
   sidebarToggle.setAttribute('aria-label', state.sidebarCollapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen');
@@ -1551,7 +1625,7 @@ function renderNavigation() {
   const toggle = document.querySelector('[data-action="toggle-meeting-nav"]');
   toggle.setAttribute('aria-expanded', String(meetingNavExpanded));
   document.querySelector('#meeting-subnav').hidden = !meetingNavExpanded;
-  document.querySelector('[data-view="invoices"]').classList.toggle('parent-active', state.view === 'calendar');
+  document.querySelector('[data-view="invoices"]').classList.toggle('parent-active', ['calendar', 'invoice-statistics'].includes(state.view));
   document.querySelector('[data-action="toggle-invoice-nav"]').setAttribute('aria-expanded', String(invoiceNavExpanded));
   document.querySelector('#invoice-subnav').hidden = !invoiceNavExpanded;
 }
@@ -1566,6 +1640,38 @@ function updateOverdueBadge() {
   badge.textContent = count > 99 ? '99+' : String(count);
   nav.setAttribute('aria-label', count ? `Offene Aufgaben, ${count} überfällig` : 'Offene Aufgaben');
   if (state.sidebarCollapsed) nav.title = nav.getAttribute('aria-label');
+}
+
+function overdueInvoiceCount(records, today = clubDates.localDate()) {
+  return records.filter(({ invoice, issued, payments, emailReleasePending }) => {
+    if (!issued || emailReleasePending) return false;
+    try {
+      return invoicePayments.paymentState(invoiceAmounts.calculateInvoiceTotal(invoice.items).cents, payments || [], invoice.dueDate, today).overdue;
+    } catch {
+      return false;
+    }
+  }).length;
+}
+
+function updateOverdueInvoiceBadge() {
+  const count = state.modules.invoices ? overdueInvoiceCount(invoiceBadgeRecords) : 0;
+  const nav = document.querySelector('[data-view="invoices"]');
+  const badge = nav.querySelector('[data-overdue-invoice-badge]');
+  badge.hidden = count === 0;
+  badge.textContent = count > 99 ? '99+' : String(count);
+  nav.setAttribute('aria-label', count ? `Rechnungen, ${count} überfällig` : 'Rechnungen');
+  if (state.sidebarCollapsed) nav.title = nav.getAttribute('aria-label');
+}
+
+async function loadInvoiceBadge() {
+  const folder = state.folder;
+  if (!folder || !state.modules.invoices) {
+    invoiceBadgeRecords = [];
+    return;
+  }
+  // The badge must never block other views, so unreadable invoices simply hide it.
+  const records = await window.club.listInvoices().catch(() => []);
+  if (folder === state.folder) invoiceBadgeRecords = records;
 }
 
 function validLetterPlaceholderKey(key) {
@@ -1784,6 +1890,8 @@ function render() {
     content = invoiceState.invoice ? invoiceEditor(invoiceState.invoice) : '<div class="empty"><h1>Rechnungen</h1><p>Erstellen Sie einen Rechnungsentwurf oder wählen Sie einen aus der Liste aus.</p></div>';
   } else if (state.view === 'calendar') {
     content = calendarView();
+  } else if (state.view === 'invoice-statistics') {
+    content = invoiceStatisticsView();
   } else {
     const titles = { members: 'Mitglieder', invoices: 'Rechnungen', letters: 'Briefe' };
     content = `<h1>${titles[state.view]}</h1><div class="card"><p>Dieses Modul ist für eine spätere Version geplant.</p></div>`;
@@ -1871,8 +1979,9 @@ function scheduleTaskDateRefresh() {
 
 function updateForNewDay() {
   updateOverdueBadge();
+  updateOverdueInvoiceBadge();
   if (state.view === 'tasks') refreshTaskResults();
-  else if (state.view === 'statistics') render();
+  else if (['statistics', 'invoice-statistics'].includes(state.view)) render();
   scheduleTaskDateRefresh();
 }
 
@@ -1887,7 +1996,23 @@ async function refresh() {
   state.meetings = state.folder ? await window.club.listMeetings() : [];
   letterState.letters = state.folder && state.view === 'letters' ? await window.club.listLetters() : [];
   invoiceState.invoices = state.folder && state.view === 'invoices' ? await window.club.listInvoices() : [];
+  if (state.view === 'invoices') invoiceBadgeRecords = invoiceState.invoices;
+  else await loadInvoiceBadge();
+  if (state.folder && state.view === 'invoice-statistics') await loadInvoiceStatisticsView();
   taskView.expanded = '';
+}
+
+async function loadInvoiceStatisticsView() {
+  const folder = state.folder;
+  const request = ++invoiceStatisticsState.request;
+  invoiceStatisticsState.records = null;
+  invoiceStatisticsState.error = '';
+  try {
+    const records = await window.club.getInvoiceStatistics({ folder });
+    if (request === invoiceStatisticsState.request && folder === state.folder) invoiceStatisticsState.records = records;
+  } catch (error) {
+    if (request === invoiceStatisticsState.request && folder === state.folder) invoiceStatisticsState.error = `Statistik konnte nicht geladen werden: ${error.message}`;
+  }
 }
 
 function refreshTaskResults() {
@@ -1919,10 +2044,10 @@ function refreshTopResults() {
 async function changeView(view) {
   if (view === state.view) return;
   const module = ['tasks', 'decisions', 'tops', 'statistics'].includes(view) ? 'meetings' : view;
-  const availableModule = view === 'calendar' ? 'invoices' : module;
+  const availableModule = ['calendar', 'invoice-statistics'].includes(view) ? 'invoices' : module;
   
   // Prevent navigation to data views when folder is null
-  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar'].includes(view);
+  const isDataView = ['meetings', 'tasks', 'decisions', 'tops', 'statistics', 'letters', 'invoices', 'calendar', 'invoice-statistics'].includes(view);
   if (isDataView && state.folder === null) {
     setMessage('Datenordner nicht verfügbar. Wählen Sie einen Ordner in den Einstellungen aus.', true);
     return;
@@ -1960,6 +2085,7 @@ async function run(action, target) {
   const i = Number(target.dataset.index);
   switch (action) {
     case 'open-settings': await changeView('settings'); break;
+    case 'refresh-invoice-statistics': await loadInvoiceStatisticsView(); break;
     case 'reload-modules':
       if (await refreshFolderModules()) setMessage('Modul-Einstellungen wurden neu geladen.');
       break;
@@ -2912,6 +3038,7 @@ app.addEventListener('change', async event => {
         return result;
       })) {
         setMessage(`${MODULES.find(([id]) => id === module)[1]} ${nextModules[module] ? 'aktiviert' : 'deaktiviert'}.`);
+        if (module === 'invoices') await loadInvoiceBadge();
       }
     } catch (error) {
       setMessage(error.message, true);
@@ -3111,6 +3238,18 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', event => {
   const target = event.target;
+  if (target.hasAttribute('data-invoice-stat-year') || target.hasAttribute('data-invoice-stat-month')) {
+    if (target.hasAttribute('data-invoice-stat-year')) {
+      const year = Number(target.value);
+      if (!Number.isInteger(year) || year < 1 || year > 9999) {
+        target.value = invoiceStatisticsState.year;
+        return;
+      }
+      invoiceStatisticsState.year = String(year).padStart(4, '0');
+    } else invoiceStatisticsState.month = target.value;
+    render();
+    return;
+  }
   if (target.hasAttribute('data-folder-switcher')) {
     (async () => {
       const selected = target.value;

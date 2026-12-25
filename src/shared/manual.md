@@ -5,7 +5,7 @@ Dieses Handbuch beschreibt die in dieser Version verfügbaren Funktionen. ClubMa
 ## Erste Schritte und Navigation
 
 1. Öffnen Sie **Einstellungen → Allgemein** und wählen Sie einen Datenordner. ClubManager erstellt darin für jedes Modul einen Unterordner. Über das Auswahlmenü oben können Sie registrierte Datenordner wechseln; mit **Datenordner hinzufügen** nehmen Sie weitere Ordner auf. Unter **Einstellungen → Allgemein** können Sie die Bezeichnung des aktiven Ordners ändern. Ein Wechsel verschiebt keine vorhandenen Daten.
-2. Aktivieren oder deaktivieren Sie Module im jeweiligen Einstellungsbereich für den dort genannten aktiven Datenordner. Die Auswahl wird im Datenordner gespeichert und auf andere Computer mitgenommen. Neue Datenordner starten nur mit **Sitzungen**; bereits vorhandene ClubManager-Ordner übernehmen einmalig die bisherige Modulauswahl. Ohne verwendbaren Datenordner sind die Schalter deaktiviert. **Mitglieder** ist noch ein Platzhalter; unter **Rechnungen** steht der Kalender zur Verfügung. Das Ausblenden eines Moduls löscht keine Daten.
+2. Aktivieren oder deaktivieren Sie Module im jeweiligen Einstellungsbereich für den dort genannten aktiven Datenordner. Die Auswahl wird im Datenordner gespeichert und auf andere Computer mitgenommen. Neue Datenordner starten nur mit **Sitzungen**; bereits vorhandene ClubManager-Ordner übernehmen einmalig die bisherige Modulauswahl. Ohne verwendbaren Datenordner sind die Schalter deaktiviert. **Mitglieder** ist noch ein Platzhalter; unter **Rechnungen** stehen Kalender und Statistiken zur Verfügung. Das Ausblenden eines Moduls löscht keine Daten.
 3. Wählen Sie ein Modul in der Seitenleiste. Das App-Symbol oben zeigt vier farbige Modulsymbole (Protokoll, Mitglieder, Rechnungen und Briefe). Klicken Sie darauf, um die Beschriftungen ein- oder auszublenden; die Einstellung bleibt gespeichert. In der schmalen Seitenleiste zeigt ein Tooltip den Namen.
 4. **Handbuch**, **Versionsverlauf** und **Einstellungen** sind auch ohne aktivierte Module erreichbar. Der Versionsverlauf öffnet sich beim ersten Start einer neuen Version und zeigt bei datierten Einträgen das Veröffentlichungsdatum.
 
@@ -114,13 +114,27 @@ Für eine ausgestellte Rechnung erfassen Sie Zahlungen manuell im Abschnitt **Za
 
 Mit **Restbetrag vollständig bezahlen** erfassen Sie den gesamten offenen Betrag zum angegebenen Zahlungsdatum, ohne einen Betrag einzugeben. Schließen Sie zunächst eine laufende Bearbeitung eines Zahlungseintrags ab. Prüfen Sie den Betrag und das Datum in der Bestätigung: Nach der vollständigen Bezahlung sind alle Zahlungseinträge endgültig gesperrt.
 
-Rechnungsliste und Rechnung zeigen den Zahlungsstand (**Unbezahlt**, **Teilweise bezahlt**, **Bezahlt**) und den Restbetrag. In der Liste erscheint der Zahlungsstand als Badge. Eine ausgestellte Rechnung mit offenem Restbetrag nach dem Fälligkeitsdatum wird zusätzlich als **überfällig** gekennzeichnet; eine vollständig bezahlte Rechnung gilt nicht mehr als überfällig.
+Rechnungsliste und Rechnung zeigen den Zahlungsstand (**Unbezahlt**, **Teilweise bezahlt**, **Bezahlt**) und den Restbetrag. In der Liste erscheint der Zahlungsstand als Badge. Eine ausgestellte Rechnung mit offenem Restbetrag nach dem Fälligkeitsdatum wird zusätzlich als **überfällig** gekennzeichnet; eine vollständig bezahlte Rechnung gilt nicht mehr als überfällig. Ein rotes Badge am Eintrag **Rechnungen** in der Seitenleiste zeigt, wie viele Rechnungen im aktiven Datenordner überfällig sind; es wird nach Änderungen, beim Neuladen und bei einem Tageswechsel aktualisiert.
 
 Nullbeträge, negative Beträge und Zahlungen über den offenen Restbetrag hinaus werden abgewiesen und nicht gespeichert. Solange die Rechnung noch nicht vollständig bezahlt ist, können Sie Zahlungseinträge direkt bearbeiten oder löschen; Restbetrag und Zahlungsstand werden sofort aktualisiert. Auch beim Bearbeiten darf die Summe aller Zahlungen die Rechnungssumme nicht übersteigen.
 
 Sobald die Rechnung vollständig bezahlt ist, sind alle ihre Zahlungseinträge endgültig gesperrt: Es gibt keine Entsperrung, keine Erstattung und keine Storno- oder Korrekturhistorie – auch nicht für versehentlich fehlerhafte Einträge. Prüfen Sie Zahlungen deshalb vor der letzten Erfassung sorgfältig. Wurde die Rechnung inzwischen auf dem Datenträger geändert oder der Datenordner gewechselt, meldet ClubManager einen ausdrücklichen Fehler statt Zahlungen zu verlieren oder im falschen Ordner zu speichern.
 
 Nach einer Teilzahlung zeigt ClubManager eine deutliche Warnung: Der GiroCode im ausgestellten PDF enthält weiterhin den ursprünglichen Gesamtbetrag. Es wird kein QR-Code für den Restbetrag erzeugt und das PDF nicht neu erstellt. Rechnungsdaten und gespeicherte PDFs bleiben bei Zahlungseinträgen unverändert.
+
+## Rechnungsstatistiken
+
+Öffnen Sie die einzige Ansicht **Rechnungen → Statistiken**. Wählen Sie ein Jahr und optional einen Monat; **Alle Monate** umfasst das gesamte gewählte Jahr.
+
+Die Ansicht zählt **Entwürfe**, **Ausgestellt**, **Per SMTP angenommen**, **Teilweise bezahlt**, **Vollständig bezahlt** und **Überfällig**. Die Zahl unbezahlter Rechnungen wird nicht separat angezeigt. Entwürfe, ausgestellte Rechnungen und die Zahlungs- und Versandzustände werden nach Rechnungsdatum dem ausgewählten Zeitraum zugeordnet. Ausgestellte Rechnungssummen richten sich ebenfalls nach dem Rechnungsdatum.
+
+Die Zahlungssumme wird unabhängig davon nach Zahlungsdatum berechnet: Eine Zahlung zählt in dem Zeitraum, in dem sie geleistet wurde, auch wenn das Rechnungsdatum außerhalb dieses Zeitraums liegt. Der **Aktuelle Restbetrag** zeigt den heutigen offenen Betrag ausgestellter Rechnungen mit Rechnungsdatum im gewählten Zeitraum, nicht den historischen Stand zum Periodenende. **Davon überfällig** zeigt die aktuellen Restbeträge überfälliger Rechnungen im Zeitraum.
+
+**Überfällig** ist eine ausgestellte Rechnung, wenn ihr Fälligkeitsdatum vor heute liegt und ihr aktueller Restbetrag positiv ist. **Per SMTP angenommen** bedeutet, dass mindestens ein Versuch vom ausgehenden Mailserver angenommen wurde; das bestätigt weder die Zustellung noch das Lesen. Mehrere angenommene Versuche zählen eine Rechnung nur einmal. Unklare, abgelehnte oder vor Annahme fehlgeschlagene Versuche zählen nicht als angenommen. Versand kann gleichzeitig mit einem Zahlungszustand gelten; überfällige Rechnungen können teilweise bezahlt sein, aber nicht vollständig bezahlt.
+
+Unter den Kennzahlen zeigt das Diagramm **Monatsverlauf** für alle zwölf Monate des gewählten Jahres je zwei Balken: die **Ausgestellte Rechnungssumme** nach Rechnungsdatum und die **Zahlungseingänge** nach Zahlungsdatum. Ist ein Monat ausgewählt, wird er im Diagramm hervorgehoben; die Kennzahlen darüber gelten dann nur für diesen Monat. Fahren Sie mit der Maus über einen Balken, um den genauen Betrag zu sehen, oder öffnen Sie **Monatswerte als Tabelle anzeigen**.
+
+Die Statistik umfasst ausschließlich den aktiven Datenordner. Über **Neu laden** können Sie die Werte aktualisieren. Kann ClubManager die Daten nicht lesen oder auswerten, wird ein Fehler statt unvollständiger oder veralteter Zahlen angezeigt.
 
 ## Rechnungen per E-Mail versenden
 

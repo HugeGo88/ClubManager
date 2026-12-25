@@ -182,6 +182,24 @@ items are still open, partially implemented, or ongoing design goals.
   GiroCode keeps the original total (#43).
 - [x] Record the full outstanding balance without entering an amount, with
   confirmation before the permanent payment lock; show list statuses as badges.
+- [x] Provide one **Rechnungen → Statistiken** view with year and optional
+  month filters (including all months). Count drafts, issued invoices,
+  invoices with an accepted SMTP attempt, partially paid invoices, fully paid
+  invoices and overdue invoices; do not display an unpaid count. Counts and
+  issued invoice totals use invoice date. Payment totals use payment date
+  independently; current outstanding balance and the overdue sum use issued
+  invoices in the invoice-date period. Overdue uses today's date, due date and
+  positive current balance. Indicators can overlap. “Per SMTP angenommen”
+  means at least one attempt was accepted, not that the message was delivered
+  or read; retries do not count an invoice more than once, and unclear or
+  failed attempts do not count as accepted. Use only the active data folder
+  and report errors instead of presenting misleading results (#46).
+- [x] Show a monthly bar chart in **Rechnungen → Statistiken** comparing issued
+  invoice totals (by invoice date) and payments (by payment date) for all 12
+  months of the selected year, highlighting a selected month, with tooltips and
+  a table of the values.
+- [x] Show a red sidebar badge on **Rechnungen** with the number of overdue
+  invoices, like the overdue-task badge.
 
 ### Members
 

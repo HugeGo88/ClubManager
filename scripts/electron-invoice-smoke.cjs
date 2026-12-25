@@ -215,6 +215,126 @@ async function invoiceEmailReleaseSmoke(window, server, folder, source) {
   assert.deepEqual(extractAttachedPdf(server.sessions.at(-1).message), pdf);
 }
 
+async function invoiceStatisticsSmoke(window, folder, secondFolder) {
+  const firstId = randomUUID();
+  const paidId = randomUUID();
+  const draftId = randomUUID();
+  const januaryId = randomUUID();
+  const paymentId = randomUUID();
+  function record(id, invoiceDate, dueDate, issued, payments = []) {
+    return {
+      version: 1,
+      invoice: {
+        id, invoiceDate, dueDate, serviceDate: invoiceDate, servicePeriodStart: '', servicePeriodEnd: '',
+        recipient: { name: 'Statistik', company: '', street: 'Weg 1', postalCode: '12345', city: 'Ort' },
+        items: [{ description: 'Leistung', quantity: '1', unit: 'Stück', unitPriceCents: 10000 }]
+      },
+      ...(issued ? { issued: { number: 'RE-2001-1', pdfRevision: 'a'.repeat(64), issuedAt: '2001-12-01T12:00:00Z', snapshot: {} } } : {}),
+      ...(payments.length ? { payments } : {})
+    };
+  }
+  const partial = record(firstId, '2001-12-01', '2002-01-09', true,
+    [{ id: paymentId, date: '2002-01-02', amountCents: 4000 }]);
+  const paid = record(paidId, '2001-12-02', '2001-12-15', true,
+    [{ id: randomUUID(), date: '2001-12-03', amountCents: 10000 }]);
+  const draft = record(draftId, '2001-12-03', '2002-01-10', false);
+  const january = record(januaryId, '2002-01-01', '2002-01-10', true, [
+    { id: randomUUID(), date: '2002-01-03', amountCents: 500 },
+    { id: randomUUID(), date: '2002-01-04', amountCents: 500 }
+  ]);
+  for (const item of [partial, paid, draft, january]) {
+    await fs.writeFile(path.join(folder, 'invoices', `${item.invoice.id}.json`), JSON.stringify(item));
+  }
+  await fs.writeFile(path.join(secondFolder, 'invoices', `${januaryId}.json`), JSON.stringify(january));
+  const attempts = path.join(folder, 'invoices', 'email-attempts');
+  await fs.mkdir(attempts, { recursive: true });
+  const attempt = status => ({ id: randomUUID(), createdAt: '2002-01-05T12:00:00Z', to: 'test@example.invalid', pdfRevisionId: 'initial', result: '', status });
+  const attemptFile = path.join(attempts, `${firstId}.json`);
+  await fs.writeFile(attemptFile, JSON.stringify([attempt('failed'), attempt('unclear'), attempt('accepted'), attempt('accepted')]));
+  await fs.writeFile(path.join(attempts, `${paidId}.json`), JSON.stringify([attempt('accepted')]));
+  await fs.writeFile(path.join(attempts, `${januaryId}.json`), JSON.stringify([attempt('failed'), attempt('unclear')]));
+  await window.webContents.executeJavaScript(`(async () => {
+        const RealDate = Date;
+        window.Date = class extends RealDate {
+          constructor(...args) { super(...(args.length ? args : ['2002-01-10T12:00:00'])); }
+          static now() { return new RealDate('2002-01-10T12:00:00').getTime(); }
+        };
+        const wait = async fn => {
+          for (let i = 0; i < 200; i++) {
+            if (await fn()) return;
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          throw new Error('Timed out waiting for invoice statistics: ' + JSON.stringify({
+            content: document.querySelector('#app').textContent,
+            nav: document.querySelector('[data-view="invoice-statistics"]').outerHTML,
+            inert: document.body.inert
+          }));
+        };
+        const select = (selector, value) => {
+          const input = document.querySelector(selector);
+          input.value = value;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        const expect = (key, value) => {
+          const actual = document.querySelector('[data-invoice-stat="' + key + '"]')?.textContent;
+          if (actual !== value) throw new Error(key + ': expected ' + value + ', got ' + actual);
+        };
+        if (document.querySelectorAll('#invoice-subnav [data-view="invoice-statistics"]').length !== 1) throw new Error('Expected exactly one invoice statistics navigation item');
+        document.querySelector('[data-view="invoice-statistics"]').click();
+        await wait(() => document.querySelector('[data-invoice-stat="issued"]'));
+        select('[data-invoice-stat-year]', '2001');
+        select('[data-invoice-stat-month]', '12');
+        for (const [key, value] of Object.entries({
+          drafts: '1', issued: '2', sent: '2', partial: '1', paid: '1', overdue: '1',
+          issuedCents: '200,00 €', paymentCents: '100,00 €', remainingCents: '60,00 €', overdueCents: '60,00 €'
+        })) expect(key, value);
+        if (document.querySelectorAll('[data-invoice-chart] [data-invoice-chart-bar$="-issuedCents"]').length !== 12) throw new Error('Expected twelve monthly issued bars');
+        if (!document.querySelector('[data-invoice-chart-highlight="12"]') || document.querySelectorAll('[data-invoice-chart-highlight]').length !== 1) throw new Error('Expected only December highlighted');
+        if (!document.querySelector('[data-invoice-chart-bar="12-paymentCents"] title')?.textContent.includes('100,00 €')) throw new Error('December payment bar tooltip is wrong');
+        for (const card of document.querySelectorAll('.statistics-summary .card')) {
+          for (const text of card.querySelectorAll('h2, strong')) {
+            if (text.scrollWidth > card.clientWidth) throw new Error('Statistics card text overflows: ' + text.textContent);
+          }
+        }
+        select('[data-invoice-stat-year]', '2002');
+        select('[data-invoice-stat-month]', '01');
+        expect('issued', '1'); expect('sent', '0'); expect('paymentCents', '50,00 €');
+        expect('remainingCents', '90,00 €'); expect('overdue', '0');
+        select('[data-invoice-stat-year]', '2001');
+        select('[data-invoice-stat-month]', '12');
+        const folder = await window.club.getFolder();
+        let current = (await window.club.listInvoices()).find(item => item.invoice.id === ${JSON.stringify(firstId)});
+        let updated = await window.club.updateInvoicePayment(current.invoice.id, ${JSON.stringify(paymentId)}, { date: '2002-01-02', amountCents: 3000 }, current.revision, { folder });
+        document.querySelector('[data-action="refresh-invoice-statistics"]').click();
+        await wait(() => document.querySelector('[data-invoice-stat="remainingCents"]')?.textContent === '70,00 €');
+        updated = await window.club.deleteInvoicePayment(current.invoice.id, ${JSON.stringify(paymentId)}, updated.revision, { folder });
+        document.querySelector('[data-action="refresh-invoice-statistics"]').click();
+        await wait(() => document.querySelector('[data-invoice-stat="remainingCents"]')?.textContent === '100,00 €');
+        await window.club.recordInvoicePayment(current.invoice.id, { date: '2002-01-02', amountCents: 4000 }, updated.revision, { folder });
+        current = (await window.club.listInvoices()).find(item => item.invoice.id === ${JSON.stringify(paidId)});
+        try {
+          await window.club.deleteInvoicePayment(current.invoice.id, current.payments[0].id, current.revision, { folder });
+          throw new Error('Paid invoice accepted an illegal correction');
+        } catch (error) {
+          if (!error.message.includes('endgültig gesperrt')) throw error;
+        }
+        document.querySelector('[data-action="refresh-invoice-statistics"]').click();
+        await wait(() => document.querySelector('[data-invoice-stat="remainingCents"]')?.textContent === '60,00 €');
+        select('[data-folder-switcher]', ${JSON.stringify(secondFolder)});
+        await wait(async () => await window.club.getFolder() === ${JSON.stringify(secondFolder)} && !document.body.inert);
+        expect('issued', '0'); expect('remainingCents', '0,00 €');
+      })()`);
+  await fs.rm(path.join(secondFolder, 'invoices'), { recursive: true });
+  await window.webContents.executeJavaScript(`(async () => {
+        document.querySelector('[data-action="refresh-invoice-statistics"]').click();
+        for (let i = 0; i < 200; i++) {
+          if (document.querySelector('[role="alert"]')?.textContent.includes('Statistik konnte nicht geladen werden')) return;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw new Error('Missing invoice folder must be reported');
+      })()`);
+}
+
 async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
   const server = await startSmtpTestServer();
   try {
@@ -249,6 +369,7 @@ async function invoiceEmailSmoke(window, folder, invoiceId, userData) {
         ${JSON.stringify(settings)}, '', false,
         { folder: ${JSON.stringify(folder)}, revision: ${JSON.stringify(current.revision) } })`);
     }
+
     assert.equal(saved.settings.host, '127.0.0.1');
 
     const invoice = (await window.webContents.executeJavaScript('window.club.listInvoices()'))
@@ -452,17 +573,21 @@ async function main() {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'clubmanager-invoice-electron-test-'));
   const data = path.join(root, 'data');
   const userData = path.join(root, 'settings');
+  const secondData = path.join(root, 'second-data');
   const invoiceDownloadPath = path.join(root, 'invoice-download.pdf');
   await Promise.all([
     fs.mkdir(userData, { recursive: true }),
     ...['meetings', 'members', 'invoices', 'letters', 'customizations']
-      .map(directory => fs.mkdir(path.join(data, directory), { recursive: true }))
+      .flatMap(directory => [data, secondData].map(folder => fs.mkdir(path.join(folder, directory), { recursive: true })))
   ]);
   const modules = { meetings: true, members: false, invoices: true, letters: false };
   await fs.writeFile(path.join(data, 'clubmanager-modules.json'),
     `${JSON.stringify({ version: 1, modules }, null, 2)}\n`);
+  await fs.writeFile(path.join(secondData, 'clubmanager-modules.json'),
+    `${JSON.stringify({ version: 1, modules }, null, 2)}\n`);
   await fs.writeFile(path.join(userData, 'settings.json'), `${JSON.stringify({
-    dataFolders: [{ path: data, name: 'invoice-smoke', available: true, moduleSettingsKnown: true }],
+    dataFolders: [{ path: data, name: 'invoice-smoke', available: true, moduleSettingsKnown: true },
+      { path: secondData, name: 'invoice-statistics', available: true, moduleSettingsKnown: true }],
     activeFolder: data,
     protocolCss: null,
     meetingTemplate: null,
@@ -502,12 +627,19 @@ async function main() {
     }
   })()`);
 
+  if (process.env.CLUBMANAGER_STATISTICS_ONLY === '1') {
+    await invoiceStatisticsSmoke(window, data, secondData);
+    console.log('Electron invoice statistics acceptance passed.');
+    clearTimeout(timeout);
+    return;
+  }
   const invoice = await invoiceDraftSmoke(window);
   assert.deepEqual(await fs.readFile(invoiceDownloadPath), invoice.pdf);
   assert.equal(invoiceSaveDialogOptions.defaultPath, `${invoice.number}.pdf`);
   const emailAttemptCount = await invoiceEmailSmoke(window, data, invoice.id, userData);
   const paidInvoice = await invoicePaymentSmoke(window);
   await runInvoiceRestartSmoke(root, invoice.id, paidInvoice.id, emailAttemptCount);
+  await invoiceStatisticsSmoke(window, data, secondData);
   console.log('Electron invoice smoke test passed: issue, artifact, payments, SMTP email history, reload, preview, download and restart.');
   clearTimeout(timeout);
 }
